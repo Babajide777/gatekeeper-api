@@ -1,0 +1,51 @@
+// Data model for gatekeeper-api.
+//
+// Conventions:
+// - Models are PascalCase in TypeScript, tables and columns are snake_case in
+//   Postgres (@@map / @map), so raw SQL and DB tooling read naturally.
+// - Primary keys are UUIDv7: globally unique and not guessable like serial IDs,
+//   but time-ordered, so inserts stay index-friendly unlike random UUIDv4.
+// - Every timestamp is timestamptz with millisecond precision.
+//
+// Token tables (sessions, email verification, password reset) are added by the
+// steps that use them, each as its own migration.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+
+  @@map("role")
+}
+
+model User {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  /// Stored normalised (trimmed, lower-cased) by the application, so the unique
+  /// index enforces case-insensitive uniqueness.
+  email        String @unique @db.VarChar(254)
+  name         String @db.VarChar(100)
+  /// argon2id PHC string; never selected into API responses.
+  passwordHash String @map("password_hash")
+  role         Role   @default(USER)
+
+  /// Null until the user confirms their email address.
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Supports the admin user list: newest first, with id as a stable tiebreaker
+  // for cursor pagination.
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@map("users")
+}

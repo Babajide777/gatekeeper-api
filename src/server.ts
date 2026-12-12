@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { ConfigError, loadConfig, type Config } from './config/env.js';
 import { createLifecycle } from './lib/lifecycle.js';
 import { createLogger } from './lib/logger.js';
+import { createPrisma, databaseReadinessCheck } from './lib/prisma.js';
 import { createShutdown } from './lib/shutdown.js';
 
 function readConfig(): Config {
@@ -20,11 +21,30 @@ function readConfig(): Config {
 const config = readConfig();
 const logger = createLogger(config);
 const lifecycle = createLifecycle();
+const prisma = createPrisma(config, logger);
+const checkDatabase = databaseReadinessCheck(prisma);
 
-const app = createApp({ config, logger, lifecycle });
+const app = createApp({
+  config,
+  logger,
+  lifecycle,
+  readinessChecks: { database: checkDatabase },
+});
 
 const server = app.listen(config.server.port, config.server.host, () => {
   logger.info({ host: config.server.host, port: config.server.port }, 'gatekeeper-api listening');
+
+  // Start serving even if the database is down: /health stays green, /ready
+  // reports the outage, and requests recover by themselves once the database
+  // is back. Crashing here would just put the container into a restart loop.
+  checkDatabase().then(
+    () => {
+      logger.info('Database reachable');
+    },
+    (err: unknown) => {
+      logger.warn({ err }, 'Database unreachable at startup; /ready will report not_ready');
+    },
+  );
 });
 
 server.on('error', (err) => {
@@ -37,7 +57,8 @@ const shutdown = createShutdown({
   lifecycle,
   logger,
   timeoutMs: config.server.shutdownTimeoutMs,
-  cleanupTasks: [], // Prisma, Redis and the queue register here in later steps.
+  // Closed in reverse order. Redis and the queue are added in later steps.
+  cleanupTasks: [() => prisma.$disconnect()],
 });
 
 function exitAfterShutdown(reason: string, failureCode = 0): void {

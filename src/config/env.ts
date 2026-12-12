@@ -6,6 +6,12 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+
+  DATABASE_URL: z.url({
+    protocol: /^postgres(ql)?$/,
+    error: 'must be a postgres:// or postgresql:// connection URL',
+  }),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -21,6 +27,10 @@ export interface Config {
   readonly log: {
     readonly level: Env['LOG_LEVEL'];
     readonly pretty: boolean;
+  };
+  readonly database: {
+    readonly url: string;
+    readonly poolMax: number;
   };
 }
 
@@ -56,6 +66,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     log: Object.freeze({
       level: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
       pretty: env.NODE_ENV === 'development',
+    }),
+    database: Object.freeze({
+      url: env.DATABASE_URL,
+      poolMax: env.DATABASE_POOL_MAX,
     }),
   });
 }

@@ -10,10 +10,14 @@ Express 5 · TypeScript (strict) · Prisma + PostgreSQL · Redis · BullMQ · No
 
 ## Getting started
 
+Requires Node 22 and a PostgreSQL 16+ database.
+
 ```bash
-nvm use            # Node 22
+nvm use                    # Node 22
 npm ci
-cp .env.example .env
+cp .env.example .env       # then set DATABASE_URL and the ADMIN_* values
+npm run db:migrate         # apply migrations (and generate the Prisma client)
+npm run db:seed            # create the first admin account
 npm run dev
 ```
 
@@ -39,9 +43,17 @@ All configuration comes from environment variables, validated with Zod at startu
 | `LOG_LEVEL`           | `info`        | Forced to `silent` under test                           |
 | `SHUTDOWN_TIMEOUT_MS` | `10000`       | Grace period for in-flight requests on shutdown         |
 
+## Database
+
+- **Prisma 7 with the `pg` driver adapter.** There is no query-engine binary at runtime; the client is generated into `src/generated/prisma` (git-ignored) by `prisma generate`, which every relevant script runs first.
+- **Migrations** live in `prisma/migrations` and are committed. Development uses `prisma migrate dev`; deployments use `prisma migrate deploy`, which only applies pending migrations and never resets data.
+- **Conventions.** UUIDv7 primary keys (unguessable but time-ordered), snake_case tables and columns, `timestamptz` everywhere, and emails normalised to lower case before storage so the unique index is effectively case-insensitive.
+- **Passwords** are hashed with argon2id using OWASP's baseline parameters.
+- **Seeding** creates the first admin from environment variables. Re-running it never overwrites an existing password.
+
 ## Operational behaviour
 
-- **Health probes.** `GET /health` is liveness: it reports whether the process can serve HTTP, and never touches dependencies. `GET /ready` is readiness: it checks every dependency with a timeout, returns `503` naming whatever is down, and returns `503` as soon as shutdown begins.
+- **Health probes.** `GET /health` is liveness: it reports whether the process can serve HTTP, and never touches dependencies. The API starts even if the database is down and recovers by itself when it returns. `GET /ready` is readiness: it checks every dependency with a timeout, returns `503` naming whatever is down, and returns `503` as soon as shutdown begins.
 - **Graceful shutdown.** On `SIGTERM` or `SIGINT` the API fails readiness, stops accepting connections, lets in-flight requests finish, then closes resources newest-first. If that takes longer than `SHUTDOWN_TIMEOUT_MS`, remaining connections are destroyed and the process exits non-zero.
 - **Logging.** Logs are newline-delimited JSON on stdout (pretty-printed in development). Every line carries a request ID, which is also returned in the `x-request-id` header and in every error body. Credentials, cookies and tokens are redacted.
 - **Errors.** Every error response has the same shape. Unexpected errors return a generic `500`; the details go to the logs only.
@@ -53,6 +65,10 @@ All configuration comes from environment variables, validated with Zod at startu
 ## Project structure
 
 ```
+prisma/
+  schema.prisma     data model
+  migrations/       committed SQL migrations
+  seed.ts           idempotent admin seed
 src/
   app.ts            builds the Express app (no listen) — imported by tests
   server.ts         process entry point: listen, signals, shutdown
@@ -63,14 +79,15 @@ src/
   jobs/             queue definitions and the worker entry point
 test/
   unit/             pure logic, no I/O
-  integration/      HTTP-level tests against the real app
+  integration/      HTTP-level tests against the real app (no services needed)
+  db/               tests against a real PostgreSQL test database
 ```
 
 ## Roadmap
 
 - [x] 1. Scaffold — tooling, structure, scripts
 - [x] 2. Skeleton — config, logging, errors, health, graceful shutdown
-- [ ] 3. Database — Prisma schema, migrations, admin seed
+- [x] 3. Database — Prisma schema, migrations, admin seed
 - [ ] 4. Core auth — signup, login, refresh rotation, logout
 - [ ] 5. Email pipeline — BullMQ worker, verification and notification emails
 - [ ] 6. Password reset
