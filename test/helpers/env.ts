@@ -4,4 +4,4 @@
  */
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
-  'postgresql://gatekeeper:gatekeeper@localhost:5432/gatekeeper_test';
+  'postgresql://gatekeeper:gatekeeper@localhost:5433/gatekeeper_test';

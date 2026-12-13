@@ -16,7 +16,7 @@ Requires Node 22 and Docker (or your own PostgreSQL 16+).
 nvm use                    # Node 22
 npm ci
 cp .env.example .env       # defaults match compose.yaml; change ADMIN_PASSWORD
-docker compose up -d       # PostgreSQL 18 on 127.0.0.1:5432, data in a named volume
+docker compose up -d       # PostgreSQL 18 on 127.0.0.1:5433, data in a named volume
 npm run db:migrate         # apply migrations (and generate the Prisma client)
 npm run db:seed            # create the first admin account
 npm run dev
