@@ -28,6 +28,7 @@ const app = createApp({
   config,
   logger,
   lifecycle,
+  prisma,
   readinessChecks: { database: checkDatabase },
 });
 

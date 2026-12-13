@@ -12,6 +12,14 @@ const envSchema = z.object({
     error: 'must be a postgres:// or postgresql:// connection URL',
   }),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+
+  JWT_ACCESS_SECRET: z
+    .string()
+    .min(32, 'must be at least 32 characters (generate with: openssl rand -base64 48)'),
+  JWT_ISSUER: z.string().min(1).default('gatekeeper-api'),
+  JWT_AUDIENCE: z.string().min(1).default('gatekeeper-api'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3_600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -31,6 +39,15 @@ export interface Config {
   readonly database: {
     readonly url: string;
     readonly poolMax: number;
+  };
+  readonly auth: {
+    readonly accessTokenSecret: string;
+    readonly issuer: string;
+    readonly audience: string;
+    readonly accessTokenTtlSeconds: number;
+    readonly refreshTokenTtlSeconds: number;
+    /** Send the refresh cookie over HTTPS only. On in production. */
+    readonly secureCookies: boolean;
   };
 }
 
@@ -70,6 +87,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     database: Object.freeze({
       url: env.DATABASE_URL,
       poolMax: env.DATABASE_POOL_MAX,
+    }),
+    auth: Object.freeze({
+      accessTokenSecret: env.JWT_ACCESS_SECRET,
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE,
+      accessTokenTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
+      refreshTokenTtlSeconds: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
+      secureCookies: env.NODE_ENV === 'production',
     }),
   });
 }

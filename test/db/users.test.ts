@@ -4,7 +4,7 @@ import { loadConfig } from '../../src/config/env.js';
 import { Prisma } from '../../src/generated/prisma/client.js';
 import { verifyPassword } from '../../src/lib/password.js';
 import { createPrisma, databaseReadinessCheck } from '../../src/lib/prisma.js';
-import { testLogger } from '../helpers/app.js';
+import { TEST_JWT_SECRET, testLogger } from '../helpers/app.js';
 import { createTestPrisma, resetDatabase } from '../helpers/db.js';
 
 const prisma = createTestPrisma();
@@ -98,6 +98,7 @@ describe('databaseReadinessCheck', () => {
     const config = loadConfig({
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://nobody:nothing@127.0.0.1:1/missing_test',
+      JWT_ACCESS_SECRET: TEST_JWT_SECRET,
     });
     const unreachable = createPrisma(config, testLogger);
     try {

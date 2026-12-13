@@ -7,5 +7,5 @@ export function createTestPrisma(): PrismaClient {
 
 /** Empties every application table, so each test starts from a clean slate. */
 export async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE "users" RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE "sessions", "users" RESTART IDENTITY CASCADE');
 }

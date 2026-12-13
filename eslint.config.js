@@ -34,6 +34,8 @@ export default tseslint.config(
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
+      // Supertest's res.body is `any` by design; asserting on it is the point.
+      '@typescript-eslint/no-unsafe-argument': 'off',
     },
   },
   {

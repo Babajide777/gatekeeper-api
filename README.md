@@ -44,12 +44,33 @@ All configuration comes from environment variables, validated with Zod at startu
 | `LOG_LEVEL`           | `info`        | Forced to `silent` under test                           |
 | `SHUTDOWN_TIMEOUT_MS` | `10000`       | Grace period for in-flight requests on shutdown         |
 
+## API
+
+All endpoints are under `/api/v1`. Errors always use the shape shown under [Operational behaviour](#operational-behaviour).
+
+| Method | Path               | Auth           | Description                                                                 |
+| ------ | ------------------ | -------------- | --------------------------------------------------------------------------- |
+| `POST` | `/auth/signup`     | –              | Create an account (`email`, `name`, `password` ≥ 12 chars) → `201 { user }` |
+| `POST` | `/auth/login`      | –              | → `{ user, accessToken, tokenType, expiresIn }` and sets the refresh cookie |
+| `POST` | `/auth/refresh`    | refresh cookie | Rotates the refresh token and returns a new access token                    |
+| `POST` | `/auth/logout`     | refresh cookie | Revokes this session and clears the cookie → `204`                          |
+| `POST` | `/auth/logout-all` | Bearer         | Revokes every session for the user, on all devices → `204`                  |
+| `GET`  | `/auth/me`         | Bearer         | The current user                                                            |
+
+### How authentication works
+
+- **Two tokens.** A short-lived **access token** (JWT, HS256, 15 minutes) is returned in the response body; the client keeps it in memory and sends it as `Authorization: Bearer …`. A long-lived **refresh token** (256 random bits) lives only in an `httpOnly`, `SameSite=Strict` cookie scoped to `/api/v1/auth`, so page scripts can't read it and other sites can't make the browser send it.
+- **Stateless access, stateful refresh.** Access tokens are verified without a database lookup, which is why they're short-lived. Refresh tokens are sessions in Postgres, stored only as SHA-256 hashes.
+- **Rotation with reuse detection.** Every refresh token works exactly once; using it returns a new one in the same _family_. Presenting a token that was already rotated means two parties hold it, so the entire family is revoked and the user must log in again. A concurrent double-refresh is resolved atomically: one wins, the other is treated as reuse.
+- **No account enumeration on login.** Unknown emails and wrong passwords return the same error after the same amount of hashing work.
+- **Known trade-off.** After logout, an already-issued access token stays valid until it expires (at most 15 minutes). Shorter TTLs or a deny-list would close that window at the cost of more refreshes or a lookup per request.
+
 ## Database
 
 - **Prisma 7 with the `pg` driver adapter.** There is no query-engine binary at runtime; the client is generated into `src/generated/prisma` (git-ignored) by `prisma generate`, which every relevant script runs first.
 - **Migrations** live in `prisma/migrations` and are committed. Development uses `prisma migrate dev`; deployments use `prisma migrate deploy`, which only applies pending migrations and never resets data.
 - **Conventions.** UUIDv7 primary keys (unguessable but time-ordered), snake_case tables and columns, `timestamptz` everywhere, and emails normalised to lower case before storage so the unique index is effectively case-insensitive.
-- **Passwords** are hashed with argon2id using OWASP's baseline parameters.
+- **Passwords** are hashed with argon2id using OWASP's baseline parameters. Hashes made under weaker parameters are upgraded transparently on the next login.
 - **Seeding** creates the first admin from environment variables. Re-running it never overwrites an existing password.
 
 ## Operational behaviour
@@ -90,7 +111,7 @@ test/
 - [x] 1. Scaffold — tooling, structure, scripts
 - [x] 2. Skeleton — config, logging, errors, health, graceful shutdown
 - [x] 3. Database — Prisma schema, migrations, admin seed
-- [ ] 4. Core auth — signup, login, refresh rotation, logout
+- [x] 4. Core auth — signup, login, refresh rotation, logout
 - [ ] 5. Email pipeline — BullMQ worker, verification and notification emails
 - [ ] 6. Password reset
 - [ ] 7. Users — RBAC, paginated admin listing, Redis caching

@@ -7,8 +7,8 @@
 //   but time-ordered, so inserts stay index-friendly unlike random UUIDv4.
 // - Every timestamp is timestamptz with millisecond precision.
 //
-// Token tables (sessions, email verification, password reset) are added by the
-// steps that use them, each as its own migration.
+// Token tables are added by the steps that use them, each as its own migration:
+// sessions (Step 4), email verification and password reset (Steps 5 and 6).
 
 generator client {
   provider = "prisma-client"
@@ -44,8 +44,48 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  sessions Session[]
+
   // Supports the admin user list: newest first, with id as a stable tiebreaker
   // for cursor pagination.
   @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@map("users")
+}
+
+/// One refresh token. Every rotation revokes the current row and inserts its
+/// successor in the same family, so a family is the chain of tokens issued
+/// from a single login. Presenting an already-rotated token means it was
+/// stolen or replayed, and the whole family is revoked.
+model Session {
+  id       String @id @default(uuid(7)) @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+  /// Shared by every token descended from one login.
+  familyId String @map("family_id") @db.Uuid
+
+  /// SHA-256 of the refresh token. The token itself is never stored, so a
+  /// database leak does not hand out usable sessions.
+  tokenHash String @unique @map("token_hash") @db.Char(64)
+
+  expiresAt     DateTime              @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime?             @map("revoked_at") @db.Timestamptz(3)
+  revokedReason SessionRevokedReason? @map("revoked_reason")
+
+  userAgent String?  @map("user_agent") @db.VarChar(512)
+  ip        String?  @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("sessions")
+}
+
+enum SessionRevokedReason {
+  ROTATED
+  LOGOUT
+  LOGOUT_ALL
+  REUSE_DETECTED
+
+  @@map("session_revoked_reason")
 }
