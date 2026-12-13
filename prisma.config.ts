@@ -1,4 +1,12 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'prisma/config';
+
+// Prisma 7's CLI no longer loads .env on its own. Load it here so db:migrate,
+// db:seed and db:studio pick up DATABASE_URL locally. Variables already set in
+// the environment (CI, containers) take precedence over the file.
+if (existsSync('.env')) {
+  process.loadEnvFile('.env');
+}
 
 /**
  * Configuration for the Prisma CLI (generate, migrate, seed). The running app
