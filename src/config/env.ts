@@ -20,6 +20,9 @@ const envSchema = z.object({
   JWT_AUDIENCE: z.string().min(1).default('gatekeeper-api'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3_600).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+
+  /** Serve Swagger UI at /docs. Defaults to on everywhere except production. */
+  API_DOCS_ENABLED: z.stringbool().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -48,6 +51,9 @@ export interface Config {
     readonly refreshTokenTtlSeconds: number;
     /** Send the refresh cookie over HTTPS only. On in production. */
     readonly secureCookies: boolean;
+  };
+  readonly docs: {
+    readonly enabled: boolean;
   };
 }
 
@@ -95,6 +101,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       accessTokenTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS,
       refreshTokenTtlSeconds: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60,
       secureCookies: env.NODE_ENV === 'production',
+    }),
+    docs: Object.freeze({
+      enabled: env.API_DOCS_ENABLED ?? env.NODE_ENV !== 'production',
     }),
   });
 }

@@ -10,6 +10,7 @@ import { requestLogger } from './middleware/request-logger.js';
 import { createAuthRouter } from './modules/auth/auth.router.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createTokenService } from './modules/auth/tokens.js';
+import { createDocsRouter } from './modules/docs/docs.router.js';
 import { createHealthRouter, type ReadinessCheck } from './modules/health/health.router.js';
 
 export interface AppDeps {
@@ -46,6 +47,10 @@ export function createApp(deps: AppDeps): Express {
   app.use(createHealthRouter({ lifecycle, readinessChecks }));
 
   app.use('/api/v1/auth', createAuthRouter({ config, auth, tokens }));
+
+  if (config.docs.enabled) {
+    app.use('/docs', createDocsRouter());
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

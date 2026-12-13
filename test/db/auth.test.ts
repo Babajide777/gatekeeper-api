@@ -1,7 +1,9 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { authTokensResponseSchema } from '../../src/modules/auth/auth.openapi.js';
 import { REFRESH_COOKIE } from '../../src/modules/auth/auth.router.js';
 import { hashRefreshToken } from '../../src/modules/auth/tokens.js';
+import { publicUserSchema } from '../../src/modules/users/user.dto.js';
 import { buildTestApp, testPrisma } from '../helpers/app.js';
 import { getSetCookie } from '../helpers/cookies.js';
 import { resetDatabase } from '../helpers/db.js';
@@ -54,6 +56,8 @@ describe('POST /api/v1/auth/signup', () => {
       createdAt: expect.any(String),
     });
     expect(JSON.stringify(res.body)).not.toMatch(/password/i);
+    // Contract: the response matches what the API docs promise.
+    publicUserSchema.parse(res.body.user);
 
     const stored = await prisma.user.findUniqueOrThrow({ where: { email: 'ada@example.com' } });
     expect(stored.passwordHash).toMatch(/^\$argon2id\$/);
@@ -103,6 +107,8 @@ describe('POST /api/v1/auth/login', () => {
       expiresIn: 900,
     });
     expect(res.body).not.toHaveProperty('refreshToken');
+    // Contract: the response matches what the API docs promise.
+    authTokensResponseSchema.parse(res.body);
 
     const cookie = getSetCookie(res, REFRESH_COOKIE);
     expect(refreshToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -192,7 +198,7 @@ describe('POST /api/v1/auth/refresh', () => {
     const res = await refresh(first!).expect(200);
     const second = getSetCookie(res, REFRESH_COOKIE)?.value;
 
-    expect(res.body.accessToken).toEqual(expect.any(String));
+    authTokensResponseSchema.parse(res.body);
     expect(second).toBeDefined();
     expect(second).not.toBe(first);
     await me(res.body.accessToken).expect(200);

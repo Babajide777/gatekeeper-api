@@ -46,6 +46,12 @@ All configuration comes from environment variables, validated with Zod at startu
 
 ## API
 
+Interactive docs: **http://localhost:4000/docs** (Swagger UI), with the raw OpenAPI 3.1 spec at `/docs/openapi.json`.
+
+To test protected endpoints there: call **login**, copy `accessToken` from the response, click **Authorize** and paste it. The refresh cookie is stored and sent by your browser, so **refresh** and **logout** work straight from the page.
+
+The spec is generated from the same Zod schemas that validate requests, and tests parse real responses against the documented response schemas, so the docs can't drift from the code. Docs are on by default everywhere except production (`API_DOCS_ENABLED`).
+
 All endpoints are under `/api/v1`. Errors always use the shape shown under [Operational behaviour](#operational-behaviour).
 
 | Method | Path               | Auth           | Description                                                                 |
@@ -116,6 +122,6 @@ test/
 - [ ] 6. Password reset
 - [ ] 7. Users — RBAC, paginated admin listing, Redis caching
 - [ ] 8. Hardening — helmet, CORS, rate limiting
-- [ ] 9. Swagger — OpenAPI generated from Zod schemas
+- [x] 9. Swagger — OpenAPI generated from Zod schemas (brought forward)
 - [ ] 10. Full test suite
 - [ ] 11. CI and documentation

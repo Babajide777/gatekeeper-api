@@ -5,6 +5,8 @@ const email = z
   .string()
   .trim()
   .max(254)
+  // Documents the input side; the pipe below is what actually validates it.
+  .meta({ format: 'email', examples: ['ada@example.com'] })
   .pipe(z.email({ error: 'must be a valid email address' }))
   .transform(normalizeEmail);
 
@@ -17,17 +19,30 @@ const newPassword = z
   .min(12, 'must be at least 12 characters')
   .max(128, 'must be at most 128 characters');
 
-export const signupSchema = z.object({
-  email,
-  name: z.string().trim().min(1, 'is required').max(100),
-  password: newPassword,
-});
+export const signupSchema = z
+  .object({
+    email,
+    name: z
+      .string()
+      .trim()
+      .min(1, 'is required')
+      .max(100)
+      .meta({ examples: ['Ada Lovelace'] }),
+    password: newPassword.meta({ examples: ['analytical-engine-1843'] }),
+  })
+  .meta({ id: 'SignupRequest' });
 
-export const loginSchema = z.object({
-  email,
-  // Login never reveals the password policy: any non-empty string is checked.
-  password: z.string().min(1, 'is required').max(128),
-});
+export const loginSchema = z
+  .object({
+    email,
+    // Login never reveals the password policy: any non-empty string is checked.
+    password: z
+      .string()
+      .min(1, 'is required')
+      .max(128)
+      .meta({ examples: ['analytical-engine-1843'] }),
+  })
+  .meta({ id: 'LoginRequest' });
 
 export type SignupInput = z.infer<typeof signupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
