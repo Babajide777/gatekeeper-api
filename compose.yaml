@@ -16,9 +16,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-gatekeeper}
     ports:
       # Reachable from this machine only, not from the rest of the network.
-      # Host port 5433 avoids clashing with a locally installed PostgreSQL or a
-      # port reserved by Windows (Hyper-V/WSL2); the container still uses 5432.
-      - '127.0.0.1:${POSTGRES_PORT:-5433}:5432'
+      # If 5432 is taken on your machine (e.g. by a local PostgreSQL), set
+      # POSTGRES_PORT in .env and use the same port in DATABASE_URL.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       # Postgres 18+ keeps its data under /var/lib/postgresql (not .../data).
       - pgdata:/var/lib/postgresql
