@@ -10,12 +10,13 @@ Express 5 · TypeScript (strict) · Prisma + PostgreSQL · Redis · BullMQ · No
 
 ## Getting started
 
-Requires Node 22 and a PostgreSQL 16+ database.
+Requires Node 22 and Docker (or your own PostgreSQL 16+).
 
 ```bash
 nvm use                    # Node 22
 npm ci
-cp .env.example .env       # then set DATABASE_URL and the ADMIN_* values
+cp .env.example .env       # defaults match compose.yaml; change ADMIN_PASSWORD
+docker compose up -d       # PostgreSQL 18 on 127.0.0.1:5432, data in a named volume
 npm run db:migrate         # apply migrations (and generate the Prisma client)
 npm run db:seed            # create the first admin account
 npm run dev
@@ -65,6 +66,7 @@ All configuration comes from environment variables, validated with Zod at startu
 ## Project structure
 
 ```
+compose.yaml        local development dependencies (PostgreSQL)
 prisma/
   schema.prisma     data model
   migrations/       committed SQL migrations

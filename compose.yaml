@@ -1,0 +1,33 @@
+# Local development dependencies. The API itself runs on the host (`npm run dev`)
+# and connects to this database through the published port.
+name: gatekeeper-api
+
+services:
+  db:
+    # Pin the major version; never `latest` for a database.
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      # The image creates this user and database on first start. They must match
+      # the credentials in DATABASE_URL. ${VAR:-default} lets you override them
+      # from .env without committing real secrets here.
+      POSTGRES_USER: ${POSTGRES_USER:-gatekeeper}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gatekeeper}
+      POSTGRES_DB: ${POSTGRES_DB:-gatekeeper}
+    ports:
+      # Reachable from this machine only, not from the rest of the network.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      # Postgres 18+ keeps its data under /var/lib/postgresql (not .../data).
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # $$ escapes Compose interpolation, so the shell inside the container
+      # expands these from the container's own environment.
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
