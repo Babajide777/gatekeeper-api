@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
+import { dataResponse, errorResponse } from '../../lib/openapi.js';
 
 const tags = ['Health'];
 
 const readinessSchema = z
   .object({
-    status: z.enum(['ready', 'not_ready', 'shutting_down']),
+    status: z.literal('ready'),
     checks: z.record(z.string(), z.enum(['up', 'down'])).meta({ examples: [{ database: 'up' }] }),
   })
   .meta({ id: 'Readiness' });
@@ -18,14 +19,10 @@ export const healthPaths: ZodOpenApiPathsObject = {
       description: 'Is the process able to serve HTTP? Never checks dependencies.',
       security: [],
       responses: {
-        '200': {
-          description: 'Alive',
-          content: {
-            'application/json': {
-              schema: z.object({ status: z.literal('ok'), uptimeSeconds: z.number().int() }),
-            },
-          },
-        },
+        '200': dataResponse(
+          'Alive',
+          z.object({ status: z.literal('ok'), uptimeSeconds: z.number().int() }),
+        ),
       },
     },
   },
@@ -36,14 +33,10 @@ export const healthPaths: ZodOpenApiPathsObject = {
       description: 'Can this instance do useful work? Checks every dependency.',
       security: [],
       responses: {
-        '200': {
-          description: 'Ready',
-          content: { 'application/json': { schema: readinessSchema } },
-        },
-        '503': {
-          description: 'A dependency is down, or the process is shutting down',
-          content: { 'application/json': { schema: readinessSchema } },
-        },
+        '200': dataResponse('Ready', readinessSchema),
+        '503': errorResponse(
+          'A dependency is down (`NOT_READY`, with `details.checks`) or the process is shutting down (`SHUTTING_DOWN`)',
+        ),
       },
     },
   },

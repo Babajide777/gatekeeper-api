@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
-import { errorResponse } from '../../lib/openapi.js';
+import { dataEnvelope, errorResponse } from '../../lib/openapi.js';
 import { publicUserSchema } from '../users/user.dto.js';
 import { loginSchema, signupSchema } from './auth.schemas.js';
 
-const userResponseSchema = z.object({ user: publicUserSchema }).meta({ id: 'UserResponse' });
+const userPayloadSchema = z.object({ user: publicUserSchema }).strict();
+const userResponseSchema = dataEnvelope(userPayloadSchema).meta({ id: 'UserResponse' });
 
-/** Body returned by /login and /refresh. Tests parse real responses with it. */
-export const authTokensResponseSchema = z
+/** Payload returned by /login and /refresh. */
+const authTokensSchema = z
   .object({
     user: publicUserSchema,
     accessToken: z.string().meta({ description: 'JWT to send as `Authorization: Bearer …`' }),
@@ -17,8 +18,15 @@ export const authTokensResponseSchema = z
       .int()
       .meta({ description: 'Access token lifetime in seconds', examples: [900] }),
   })
-  .strict()
-  .meta({ id: 'AuthTokensResponse' });
+  .strict();
+
+/** Full body of /login and /refresh. Tests parse real responses with it. */
+export const authTokensResponseSchema = dataEnvelope(authTokensSchema).meta({
+  id: 'AuthTokensResponse',
+});
+
+/** Full body of /signup and /me. Tests parse real responses with it. */
+export { userResponseSchema };
 
 const setsRefreshCookie = {
   'Set-Cookie': {

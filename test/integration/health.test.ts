@@ -9,8 +9,7 @@ describe('GET /health', () => {
 
     const res = await request(app).get('/health').expect(200);
 
-    expect(res.body).toMatchObject({ status: 'ok' });
-    expect(res.body.uptimeSeconds).toBeTypeOf('number');
+    expect(res.body).toEqual({ data: { status: 'ok', uptimeSeconds: expect.any(Number) } });
     expect(failingCheck).not.toHaveBeenCalled();
   });
 });
@@ -19,7 +18,7 @@ describe('GET /ready', () => {
   it('is ready when there are no dependencies to check', async () => {
     const { app } = buildTestApp();
     const res = await request(app).get('/ready').expect(200);
-    expect(res.body).toEqual({ status: 'ready', checks: {} });
+    expect(res.body).toEqual({ data: { status: 'ready', checks: {} } });
   });
 
   it('is ready when every check passes', async () => {
@@ -27,7 +26,7 @@ describe('GET /ready', () => {
       readinessChecks: { database: () => Promise.resolve(), redis: () => Promise.resolve() },
     });
     const res = await request(app).get('/ready').expect(200);
-    expect(res.body.checks).toEqual({ database: 'up', redis: 'up' });
+    expect(res.body.data.checks).toEqual({ database: 'up', redis: 'up' });
   });
 
   it('returns 503 and names the failing dependency', async () => {
@@ -38,7 +37,10 @@ describe('GET /ready', () => {
       },
     });
     const res = await request(app).get('/ready').expect(503);
-    expect(res.body).toEqual({ status: 'not_ready', checks: { database: 'up', redis: 'down' } });
+    expect(res.body.error).toMatchObject({
+      code: 'NOT_READY',
+      details: { checks: { database: 'up', redis: 'down' } },
+    });
   });
 
   it('treats a hanging check as down instead of hanging the probe', async () => {
@@ -47,7 +49,7 @@ describe('GET /ready', () => {
     });
     const started = Date.now();
     const res = await request(app).get('/ready').expect(503);
-    expect(res.body.checks).toEqual({ database: 'down' });
+    expect(res.body.error.details.checks).toEqual({ database: 'down' });
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 
@@ -57,6 +59,6 @@ describe('GET /ready', () => {
     });
     lifecycle.markShuttingDown();
     const res = await request(app).get('/ready').expect(503);
-    expect(res.body.status).toBe('shutting_down');
+    expect(res.body.error.code).toBe('SHUTTING_DOWN');
   });
 });

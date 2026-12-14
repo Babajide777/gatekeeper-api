@@ -3,6 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config/env.js';
 import { buildTestApp, TEST_JWT_SECRET, testConfig } from '../helpers/app.js';
 
+interface JsonSchema {
+  $ref?: string;
+  properties?: Record<string, unknown>;
+}
+interface OpenApiSpec {
+  paths: Record<
+    string,
+    Record<
+      string,
+      { responses: Record<string, { content?: Record<string, { schema?: JsonSchema }> }> }
+    >
+  >;
+  components: { schemas: Record<string, JsonSchema> };
+}
+
 const baseEnv = {
   DATABASE_URL: testConfig.database.url,
   JWT_ACCESS_SECRET: TEST_JWT_SECRET,
@@ -35,6 +50,28 @@ describe('API docs', () => {
     expect(signup.required).toEqual(['email', 'name', 'password']);
     expect(signup.properties.password).toMatchObject({ minLength: 12, maxLength: 128 });
     expect(signup.properties.email).toMatchObject({ format: 'email' });
+  });
+
+  it('documents every JSON response with the { data } / { error } envelope', async () => {
+    const { app } = buildTestApp();
+    const spec = (await request(app).get('/docs/openapi.json')).body as OpenApiSpec;
+
+    const resolve = (schema: JsonSchema): JsonSchema =>
+      schema.$ref ? (spec.components.schemas[schema.$ref.split('/').pop()!] ?? {}) : schema;
+
+    for (const [path, operations] of Object.entries(spec.paths)) {
+      for (const [method, operation] of Object.entries(operations)) {
+        for (const [status, response] of Object.entries(operation.responses)) {
+          const schema = response.content?.['application/json']?.schema;
+          if (!schema) continue; // e.g. 204 No Content
+          const key = status.startsWith('2') ? 'data' : 'error';
+          expect(
+            Object.keys(resolve(schema).properties ?? {}),
+            `${method} ${path} ${status}`,
+          ).toContain(key);
+        }
+      }
+    }
   });
 
   it('serves Swagger UI', async () => {

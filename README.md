@@ -52,7 +52,27 @@ To test protected endpoints there: call **login**, copy `accessToken` from the r
 
 The spec is generated from the same Zod schemas that validate requests, and tests parse real responses against the documented response schemas, so the docs can't drift from the code. Docs are on by default everywhere except production (`API_DOCS_ENABLED`).
 
-All endpoints are under `/api/v1`. Errors always use the shape shown under [Operational behaviour](#operational-behaviour).
+All endpoints are under `/api/v1`.
+
+### Response envelope
+
+Every JSON response has exactly one top-level key. Successes are `{ data }` and failures are `{ error }`, and the HTTP status code is always the source of truth:
+
+```json
+{ "data": { "user": { "id": "…", "email": "ada@example.com" } } }
+```
+
+```json
+{
+  "error": {
+    "code": "INVALID_CREDENTIALS",
+    "message": "Email or password is incorrect",
+    "requestId": "3f2c…"
+  }
+}
+```
+
+`error.code` is stable and meant for programs to branch on; `error.message` is for humans and may change. `requestId` matches the `x-request-id` header and the server logs. Collection endpoints will add a `meta` object (e.g. pagination) next to `data`. `204 No Content` responses have no body. A test checks that every documented response follows this envelope.
 
 | Method | Path               | Auth           | Description                                                                 |
 | ------ | ------------------ | -------------- | --------------------------------------------------------------------------- |
@@ -81,14 +101,10 @@ All endpoints are under `/api/v1`. Errors always use the shape shown under [Oper
 
 ## Operational behaviour
 
-- **Health probes.** `GET /health` is liveness: it reports whether the process can serve HTTP, and never touches dependencies. The API starts even if the database is down and recovers by itself when it returns. `GET /ready` is readiness: it checks every dependency with a timeout, returns `503` naming whatever is down, and returns `503` as soon as shutdown begins.
+- **Health probes.** `GET /health` is liveness: it reports whether the process can serve HTTP, and never touches dependencies. The API starts even if the database is down and recovers by itself when it returns. `GET /ready` is readiness: it checks every dependency with a timeout, returns `503 NOT_READY` listing each dependency's state in `error.details.checks`, and returns `503 SHUTTING_DOWN` as soon as shutdown begins.
 - **Graceful shutdown.** On `SIGTERM` or `SIGINT` the API fails readiness, stops accepting connections, lets in-flight requests finish, then closes resources newest-first. If that takes longer than `SHUTDOWN_TIMEOUT_MS`, remaining connections are destroyed and the process exits non-zero.
 - **Logging.** Logs are newline-delimited JSON on stdout (pretty-printed in development). Every line carries a request ID, which is also returned in the `x-request-id` header and in every error body. Credentials, cookies and tokens are redacted.
-- **Errors.** Every error response has the same shape. Unexpected errors return a generic `500`; the details go to the logs only.
-
-```json
-{ "error": { "code": "NOT_FOUND", "message": "Route GET /nope not found", "requestId": "3f2c…" } }
-```
+- **Errors.** Every error response uses the `{ error }` envelope above. Unexpected errors return a generic `500`; the details go to the logs only.
 
 ## Project structure
 

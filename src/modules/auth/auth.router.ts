@@ -1,5 +1,6 @@
 import { Router, type CookieOptions, type Request, type Response } from 'express';
 import type { Config } from '../../config/env.js';
+import { sendData } from '../../lib/http.js';
 import { authenticate, getAuth } from '../../middleware/authenticate.js';
 import { loginSchema, signupSchema } from './auth.schemas.js';
 import {
@@ -54,12 +55,16 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
       ...cookieOptions,
       expires: result.refreshTokenExpiresAt,
     });
-    res.status(status).json({
-      user: result.user,
-      accessToken: result.accessToken,
-      tokenType: 'Bearer',
-      expiresIn: result.accessTokenExpiresIn,
-    });
+    sendData(
+      res,
+      {
+        user: result.user,
+        accessToken: result.accessToken,
+        tokenType: 'Bearer',
+        expiresIn: result.accessTokenExpiresIn,
+      },
+      status,
+    );
   }
 
   function clearRefreshCookie(res: Response): void {
@@ -69,7 +74,7 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
   router.post('/signup', async (req, res) => {
     const input = signupSchema.parse(req.body);
     const user = await auth.signup(input);
-    res.status(201).json({ user });
+    sendData(res, { user }, 201);
   });
 
   router.post('/login', async (req, res) => {
@@ -103,7 +108,7 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
   });
 
   router.get('/me', authenticate(tokens), async (req, res) => {
-    res.json({ user: await auth.getUser(getAuth(req).userId) });
+    sendData(res, { user: await auth.getUser(getAuth(req).userId) });
   });
 
   return router;

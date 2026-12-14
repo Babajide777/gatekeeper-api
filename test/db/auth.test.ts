@@ -1,9 +1,11 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { authTokensResponseSchema } from '../../src/modules/auth/auth.openapi.js';
+import {
+  authTokensResponseSchema,
+  userResponseSchema,
+} from '../../src/modules/auth/auth.openapi.js';
 import { REFRESH_COOKIE } from '../../src/modules/auth/auth.router.js';
 import { hashRefreshToken } from '../../src/modules/auth/tokens.js';
-import { publicUserSchema } from '../../src/modules/users/user.dto.js';
 import { buildTestApp, testPrisma } from '../helpers/app.js';
 import { getSetCookie } from '../helpers/cookies.js';
 import { resetDatabase } from '../helpers/db.js';
@@ -47,7 +49,8 @@ describe('POST /api/v1/auth/signup', () => {
   it('creates a user with a normalised email and returns only public fields', async () => {
     const res = await signup().expect(201);
 
-    expect(res.body.user).toEqual({
+    expect(res.body).toEqual({ data: { user: expect.any(Object) } });
+    expect(res.body.data.user).toEqual({
       id: expect.any(String),
       email: 'ada@example.com',
       name: 'Ada Lovelace',
@@ -57,7 +60,7 @@ describe('POST /api/v1/auth/signup', () => {
     });
     expect(JSON.stringify(res.body)).not.toMatch(/password/i);
     // Contract: the response matches what the API docs promise.
-    publicUserSchema.parse(res.body.user);
+    userResponseSchema.parse(res.body);
 
     const stored = await prisma.user.findUniqueOrThrow({ where: { email: 'ada@example.com' } });
     expect(stored.passwordHash).toMatch(/^\$argon2id\$/);
@@ -87,7 +90,7 @@ describe('POST /api/v1/auth/signup', () => {
 
   it('never assigns a role from the request body', async () => {
     const res = await signup({ ...ada, role: 'ADMIN' }).expect(201);
-    expect(res.body.user.role).toBe('USER');
+    expect(res.body.data.user.role).toBe('USER');
   });
 });
 
@@ -100,13 +103,15 @@ describe('POST /api/v1/auth/login', () => {
     const { res, refreshToken } = await login();
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      user: { email: 'ada@example.com', role: 'USER' },
-      accessToken: expect.any(String),
-      tokenType: 'Bearer',
-      expiresIn: 900,
+    expect(res.body).toEqual({
+      data: {
+        user: expect.objectContaining({ email: 'ada@example.com', role: 'USER' }),
+        accessToken: expect.any(String),
+        tokenType: 'Bearer',
+        expiresIn: 900,
+      },
     });
-    expect(res.body).not.toHaveProperty('refreshToken');
+    expect(res.body.data).not.toHaveProperty('refreshToken');
     // Contract: the response matches what the API docs promise.
     authTokensResponseSchema.parse(res.body);
 
@@ -163,8 +168,9 @@ describe('GET /api/v1/auth/me', () => {
   it('returns the caller for a valid access token', async () => {
     await signup();
     const { res } = await login();
-    const meRes = await me(res.body.accessToken).expect(200);
-    expect(meRes.body.user).toMatchObject({ email: 'ada@example.com', name: 'Ada Lovelace' });
+    const meRes = await me(res.body.data.accessToken).expect(200);
+    userResponseSchema.parse(meRes.body);
+    expect(meRes.body.data.user).toMatchObject({ email: 'ada@example.com', name: 'Ada Lovelace' });
   });
 
   it('requires a bearer token', async () => {
@@ -183,7 +189,7 @@ describe('GET /api/v1/auth/me', () => {
     await signup();
     const { res } = await login();
     await prisma.user.deleteMany();
-    await me(res.body.accessToken).expect(401);
+    await me(res.body.data.accessToken).expect(401);
   });
 });
 
@@ -201,7 +207,7 @@ describe('POST /api/v1/auth/refresh', () => {
     authTokensResponseSchema.parse(res.body);
     expect(second).toBeDefined();
     expect(second).not.toBe(first);
-    await me(res.body.accessToken).expect(200);
+    await me(res.body.data.accessToken).expect(200);
 
     const sessions = await prisma.session.findMany({ orderBy: { createdAt: 'asc' } });
     expect(sessions).toHaveLength(2);
@@ -293,7 +299,7 @@ describe('logout', () => {
 
     await request(app)
       .post('/api/v1/auth/logout-all')
-      .set('authorization', `Bearer ${first.res.body.accessToken}`)
+      .set('authorization', `Bearer ${first.res.body.data.accessToken}`)
       .expect(204);
 
     await refresh(first.refreshToken!).expect(401);

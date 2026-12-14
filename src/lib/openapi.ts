@@ -1,6 +1,19 @@
 import { z } from 'zod';
 import type { ZodOpenApiResponseObject } from 'zod-openapi';
 
+/** Wraps a payload schema in the `{ data }` success envelope (see lib/http.ts). */
+export function dataEnvelope<T extends z.ZodType>(schema: T) {
+  return z.object({ data: schema }).strict();
+}
+
+/** Shorthand for documenting a success status with an enveloped body. */
+export function dataResponse(description: string, schema: z.ZodType): ZodOpenApiResponseObject {
+  return {
+    description,
+    content: { 'application/json': { schema: dataEnvelope(schema) } },
+  };
+}
+
 /** The one error shape every endpoint returns (see middleware/error-handler.ts). */
 export const errorResponseSchema = z
   .object({

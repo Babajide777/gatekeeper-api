@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { AppError } from '../../lib/errors.js';
+import { sendData } from '../../lib/http.js';
 import type { Lifecycle } from '../../lib/lifecycle.js';
 
 /** A dependency probe: resolves if the dependency is usable, rejects if not. */
@@ -46,13 +48,12 @@ export function createHealthRouter(deps: HealthRouterDeps): Router {
   const router = Router();
 
   router.get('/health', (_req, res) => {
-    res.json({ status: 'ok', uptimeSeconds: Math.round(process.uptime()) });
+    sendData(res, { status: 'ok', uptimeSeconds: Math.round(process.uptime()) });
   });
 
   router.get('/ready', async (req, res) => {
     if (lifecycle.isShuttingDown) {
-      res.status(503).json({ status: 'shutting_down', checks: {} });
-      return;
+      throw new AppError(503, 'SHUTTING_DOWN', 'The server is shutting down');
     }
 
     const entries = Object.entries(readinessChecks);
@@ -69,8 +70,10 @@ export function createHealthRouter(deps: HealthRouterDeps): Router {
       }
     });
 
-    const ready = results.every((r) => r.status === 'fulfilled');
-    res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', checks });
+    if (!results.every((r) => r.status === 'fulfilled')) {
+      throw new AppError(503, 'NOT_READY', 'One or more dependencies are unavailable', { checks });
+    }
+    sendData(res, { status: 'ready', checks });
   });
 
   return router;
