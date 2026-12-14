@@ -44,7 +44,8 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sessions Session[]
+  sessions      Session[]
+  oneTimeTokens OneTimeToken[]
 
   // Supports the admin user list: newest first, with id as a stable tiebreaker
   // for cursor pagination.
@@ -88,4 +89,28 @@ enum SessionRevokedReason {
   REUSE_DETECTED
 
   @@map("session_revoked_reason")
+}
+
+/// Single-use tokens sent by email: account verification now, password reset
+/// in Step 6. Like refresh tokens, only a SHA-256 hash is stored.
+model OneTimeToken {
+  id        String              @id @default(uuid(7)) @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  purpose   OneTimeTokenPurpose
+  tokenHash String              @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
+  /// Set when the token is redeemed, or when a newer token supersedes it.
+  usedAt    DateTime?           @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("one_time_tokens")
+}
+
+enum OneTimeTokenPurpose {
+  EMAIL_VERIFICATION
+
+  @@map("one_time_token_purpose")
 }

@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config/env.js';
-import { buildTestApp, TEST_JWT_SECRET, testConfig } from '../helpers/app.js';
+import { buildTestApp, TEST_JWT_SECRET, TEST_REDIS_URL, testConfig } from '../helpers/app.js';
 
 interface JsonSchema {
   $ref?: string;
@@ -21,6 +21,7 @@ interface OpenApiSpec {
 const baseEnv = {
   DATABASE_URL: testConfig.database.url,
   JWT_ACCESS_SECRET: TEST_JWT_SECRET,
+  REDIS_URL: TEST_REDIS_URL,
 };
 
 describe('API docs', () => {
@@ -35,7 +36,9 @@ describe('API docs', () => {
       '/api/v1/auth/logout-all',
       '/api/v1/auth/me',
       '/api/v1/auth/refresh',
+      '/api/v1/auth/resend-verification',
       '/api/v1/auth/signup',
+      '/api/v1/auth/verify-email',
       '/health',
       '/ready',
     ]);

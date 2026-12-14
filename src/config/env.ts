@@ -23,6 +23,27 @@ const envSchema = z.object({
 
   /** Serve Swagger UI at /docs. Defaults to on everywhere except production. */
   API_DOCS_ENABLED: z.stringbool().optional(),
+
+  REDIS_URL: z.url({
+    protocol: /^rediss?$/,
+    error: 'must be a redis:// or rediss:// connection URL',
+  }),
+
+  SMTP_HOST: z.string().min(1).default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(1025),
+  /** true = implicit TLS (usually port 465). false = plain, upgraded by STARTTLS if offered. */
+  SMTP_SECURE: z.stringbool().default(false),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  MAIL_FROM: z.string().min(3).default('Gatekeeper <no-reply@gatekeeper.local>'),
+
+  /** Base URL of the web app that email links point to. */
+  FRONTEND_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
+  EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+  /** Port of the worker's own /health and /ready endpoints. */
+  WORKER_PORT: z.coerce.number().int().min(1).max(65_535).default(4001),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -54,6 +75,23 @@ export interface Config {
   };
   readonly docs: {
     readonly enabled: boolean;
+  };
+  readonly redis: {
+    readonly url: string;
+  };
+  readonly mail: {
+    readonly host: string;
+    readonly port: number;
+    readonly secure: boolean;
+    readonly user: string | undefined;
+    readonly password: string | undefined;
+    readonly from: string;
+  };
+  readonly frontendUrl: string;
+  readonly emailVerificationTtlSeconds: number;
+  readonly worker: {
+    readonly concurrency: number;
+    readonly port: number;
   };
 }
 
@@ -104,6 +142,21 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }),
     docs: Object.freeze({
       enabled: env.API_DOCS_ENABLED ?? env.NODE_ENV !== 'production',
+    }),
+    redis: Object.freeze({ url: env.REDIS_URL }),
+    mail: Object.freeze({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_SECURE,
+      user: env.SMTP_USER,
+      password: env.SMTP_PASSWORD,
+      from: env.MAIL_FROM,
+    }),
+    frontendUrl: env.FRONTEND_URL.replace(/\/+$/, ''),
+    emailVerificationTtlSeconds: env.EMAIL_VERIFICATION_TTL_HOURS * 60 * 60,
+    worker: Object.freeze({
+      concurrency: env.WORKER_CONCURRENCY,
+      port: env.WORKER_PORT,
     }),
   });
 }

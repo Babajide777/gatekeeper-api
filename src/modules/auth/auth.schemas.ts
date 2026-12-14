@@ -44,5 +44,19 @@ export const loginSchema = z
   })
   .meta({ id: 'LoginRequest' });
 
+export const verifyEmailSchema = z
+  .object({
+    token: z.string().min(1, 'is required').max(200).meta({
+      description: 'The `token` query parameter from the link in the verification email',
+    }),
+  })
+  .meta({ id: 'VerifyEmailRequest' });
+
+export const resendVerificationSchema = z
+  .object({ email })
+  .meta({ id: 'ResendVerificationRequest' });
+
 export type SignupInput = z.infer<typeof signupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;

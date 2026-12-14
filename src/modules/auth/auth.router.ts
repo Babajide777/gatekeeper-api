@@ -2,7 +2,12 @@ import { Router, type CookieOptions, type Request, type Response } from 'express
 import type { Config } from '../../config/env.js';
 import { sendData } from '../../lib/http.js';
 import { authenticate, getAuth } from '../../middleware/authenticate.js';
-import { loginSchema, signupSchema } from './auth.schemas.js';
+import {
+  loginSchema,
+  resendVerificationSchema,
+  signupSchema,
+  verifyEmailSchema,
+} from './auth.schemas.js';
 import {
   invalidRefreshToken,
   type AuthResult,
@@ -80,6 +85,24 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
   router.post('/login', async (req, res) => {
     const input = loginSchema.parse(req.body);
     sendTokens(res, await auth.login(input, clientInfo(req)));
+  });
+
+  router.post('/verify-email', async (req, res) => {
+    const input = verifyEmailSchema.parse(req.body);
+    sendData(res, { user: await auth.verifyEmail(input) });
+  });
+
+  router.post('/resend-verification', async (req, res) => {
+    const input = resendVerificationSchema.parse(req.body);
+    await auth.resendVerification(input);
+    sendData(
+      res,
+      {
+        message:
+          'If that address belongs to an unverified account, a new verification link is on its way.',
+      },
+      202,
+    );
   });
 
   router.post('/refresh', async (req, res) => {

@@ -32,6 +32,18 @@ export default defineConfig({
           hookTimeout: 60_000,
         },
       },
+      {
+        // Needs PostgreSQL *and* Redis: the real queue, worker and SMTP path.
+        extends: true,
+        test: {
+          name: 'queue',
+          include: ['test/queue/**/*.test.ts'],
+          globalSetup: ['test/db/global-setup.ts'],
+          fileParallelism: false,
+          hookTimeout: 60_000,
+          testTimeout: 20_000,
+        },
+      },
     ],
   },
 });

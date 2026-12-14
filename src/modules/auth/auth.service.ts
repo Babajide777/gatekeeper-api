@@ -5,8 +5,15 @@ import { AppError, conflict } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
 import { hashPassword, needsRehash, verifyPassword } from '../../lib/password.js';
 import type { PrismaClient } from '../../lib/prisma.js';
+import type { EmailJobs } from '../../jobs/email.queue.js';
 import { publicUserSelect, type PublicUser } from '../users/user.dto.js';
-import type { LoginInput, SignupInput } from './auth.schemas.js';
+import type {
+  LoginInput,
+  ResendVerificationInput,
+  SignupInput,
+  VerifyEmailInput,
+} from './auth.schemas.js';
+import { createOneTimeTokens } from './one-time-tokens.js';
 import {
   generateRefreshToken,
   hashRefreshToken,
@@ -27,6 +34,8 @@ export interface AuthResult {
   accessTokenExpiresIn: number;
   refreshToken: string;
   refreshTokenExpiresAt: Date;
+  /** The session row behind this refresh token. */
+  sessionId: string;
 }
 
 export interface AuthServiceDeps {
@@ -34,12 +43,25 @@ export interface AuthServiceDeps {
   config: Config;
   tokens: TokenService;
   logger: Logger;
+  emailJobs: EmailJobs;
   /** Injectable clock so tests can move time without fake timers. */
   now?: () => Date;
 }
 
 const invalidCredentials = () =>
   new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
+const emailNotVerified = () =>
+  new AppError(
+    403,
+    'EMAIL_NOT_VERIFIED',
+    'Verify your email address before logging in. You can request a new link if it expired.',
+  );
+const invalidVerificationToken = () =>
+  new AppError(400, 'INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or has expired');
+
+/** Minimum gap between verification emails for one account. */
+export const RESEND_COOLDOWN_SECONDS = 60;
+
 export const invalidRefreshToken = () =>
   new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
 const refreshTokenReused = () =>
@@ -54,8 +76,22 @@ function truncate(value: string | undefined, max: number): string | null {
 }
 
 export function createAuthService(deps: AuthServiceDeps) {
-  const { prisma, config, tokens, logger, now = () => new Date() } = deps;
+  const { prisma, config, tokens, logger, emailJobs, now = () => new Date() } = deps;
   const refreshTtlMs = config.auth.refreshTokenTtlSeconds * 1000;
+  const oneTimeTokens = createOneTimeTokens({ prisma, now });
+
+  /**
+   * Queues an email without letting a queue outage fail the request that
+   * triggered it: the account change has already been committed, and every
+   * email here can be re-triggered (resend verification, next login).
+   */
+  async function enqueue(description: string, task: () => Promise<void>): Promise<void> {
+    try {
+      await task();
+    } catch (err) {
+      logger.error({ err }, `Failed to queue ${description}`);
+    }
+  }
 
   // Hashed once, lazily. Login verifies against it when the email is unknown,
   // so "no such user" costs the same time as "wrong password" and response
@@ -92,6 +128,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       accessTokenExpiresIn: config.auth.accessTokenTtlSeconds,
       refreshToken,
       refreshTokenExpiresAt,
+      sessionId: session.id,
     };
   }
 
@@ -107,8 +144,9 @@ export function createAuthService(deps: AuthServiceDeps) {
   return {
     async signup(input: SignupInput): Promise<PublicUser> {
       const passwordHash = await hashPassword(input.password);
+      let user: PublicUser;
       try {
-        return await prisma.user.create({
+        user = await prisma.user.create({
           data: { email: input.email, name: input.name, passwordHash },
           select: publicUserSelect,
         });
@@ -118,6 +156,11 @@ export function createAuthService(deps: AuthServiceDeps) {
         if (isUniqueViolation(err)) throw conflict('An account with this email already exists');
         throw err;
       }
+
+      await enqueue('verification email', () =>
+        emailJobs.sendVerificationEmail({ userId: user.id }),
+      );
+      return user;
     },
 
     async login(input: LoginInput, client: ClientInfo): Promise<AuthResult> {
@@ -133,6 +176,9 @@ export function createAuthService(deps: AuthServiceDeps) {
       if (!(await verifyPassword(user.passwordHash, input.password))) {
         throw invalidCredentials();
       }
+      // Checked only after the password, so this reveals nothing about an
+      // account to someone who doesn't already know its password.
+      if (!user.emailVerifiedAt) throw emailNotVerified();
 
       const { passwordHash, ...publicUser } = user;
       await prisma.user.update({
@@ -144,7 +190,60 @@ export function createAuthService(deps: AuthServiceDeps) {
         },
       });
 
-      return issueTokens(publicUser, randomUUID(), client);
+      const result = await issueTokens(publicUser, randomUUID(), client);
+      await enqueue('login notification', () =>
+        emailJobs.sendLoginNotification(
+          {
+            userId: user.id,
+            at: now().toISOString(),
+            ...(client.ip && { ip: client.ip }),
+            ...(client.userAgent && { userAgent: client.userAgent }),
+          },
+          result.sessionId,
+        ),
+      );
+      return result;
+    },
+
+    /**
+     * Redeems the token from a verification email. Consuming the token and
+     * marking the user verified happen in one transaction.
+     */
+    async verifyEmail(input: VerifyEmailInput): Promise<PublicUser> {
+      const user = await prisma.$transaction(async (tx) => {
+        const userId = await oneTimeTokens.consume(input.token, 'EMAIL_VERIFICATION', tx);
+        if (!userId) return undefined;
+        return tx.user.update({
+          where: { id: userId },
+          data: { emailVerifiedAt: now() },
+          select: publicUserSelect,
+        });
+      });
+      if (!user) throw invalidVerificationToken();
+
+      await enqueue('welcome email', () => emailJobs.sendWelcomeEmail({ userId: user.id }));
+      return user;
+    },
+
+    /**
+     * Sends a fresh verification link if the email belongs to an unverified
+     * account and the last one wasn't sent moments ago. Callers always get the
+     * same answer, so this can't be used to discover which emails exist.
+     */
+    async resendVerification(input: ResendVerificationInput): Promise<void> {
+      const user = await prisma.user.findUnique({
+        where: { email: input.email },
+        select: { id: true, emailVerifiedAt: true },
+      });
+      if (!user || user.emailVerifiedAt) return;
+
+      const lastSent = await oneTimeTokens.lastIssuedAt(user.id, 'EMAIL_VERIFICATION');
+      if (lastSent && now().getTime() - lastSent.getTime() < RESEND_COOLDOWN_SECONDS * 1000) {
+        return;
+      }
+      await enqueue('verification email', () =>
+        emailJobs.sendVerificationEmail({ userId: user.id }),
+      );
     },
 
     /**

@@ -27,6 +27,16 @@ function signup(body: object = ada) {
   return request(app).post('/api/v1/auth/signup').send(body);
 }
 
+/** Signs up and marks the email verified, as if the user clicked the link. */
+async function signupVerified(body: { email: string } = ada) {
+  const res = await signup(body).expect(201);
+  await prisma.user.update({
+    where: { id: res.body.data.user.id },
+    data: { emailVerifiedAt: new Date() },
+  });
+  return res;
+}
+
 async function login(credentials = { email: ada.email, password: ada.password }) {
   const res = await request(app)
     .post('/api/v1/auth/login')
@@ -96,7 +106,7 @@ describe('POST /api/v1/auth/signup', () => {
 
 describe('POST /api/v1/auth/login', () => {
   beforeEach(async () => {
-    await signup().expect(201);
+    await signupVerified();
   });
 
   it('returns an access token and sets a hardened refresh cookie', async () => {
@@ -166,7 +176,7 @@ describe('POST /api/v1/auth/login', () => {
 
 describe('GET /api/v1/auth/me', () => {
   it('returns the caller for a valid access token', async () => {
-    await signup();
+    await signupVerified();
     const { res } = await login();
     const meRes = await me(res.body.data.accessToken).expect(200);
     userResponseSchema.parse(meRes.body);
@@ -186,7 +196,7 @@ describe('GET /api/v1/auth/me', () => {
   });
 
   it('rejects a valid token whose user no longer exists', async () => {
-    await signup();
+    await signupVerified();
     const { res } = await login();
     await prisma.user.deleteMany();
     await me(res.body.data.accessToken).expect(401);
@@ -195,7 +205,7 @@ describe('GET /api/v1/auth/me', () => {
 
 describe('POST /api/v1/auth/refresh', () => {
   beforeEach(async () => {
-    await signup().expect(201);
+    await signupVerified();
   });
 
   it('rotates: issues a new pair and invalidates the old refresh token', async () => {
@@ -266,7 +276,7 @@ describe('POST /api/v1/auth/refresh', () => {
 
 describe('logout', () => {
   beforeEach(async () => {
-    await signup().expect(201);
+    await signupVerified();
   });
 
   it('revokes the current session and clears the cookie', async () => {
@@ -294,7 +304,7 @@ describe('logout', () => {
     const first = await login();
     const second = await login();
 
-    await signup({ ...ada, email: 'grace@example.com' }).expect(201);
+    await signupVerified({ ...ada, email: 'grace@example.com' });
     const other = await login({ email: 'grace@example.com', password: ada.password });
 
     await request(app)

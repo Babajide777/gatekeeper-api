@@ -1,6 +1,7 @@
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
 import type { Config } from './config/env.js';
+import type { EmailJobs } from './jobs/email.queue.js';
 import type { Lifecycle } from './lib/lifecycle.js';
 import type { Logger } from './lib/logger.js';
 import type { PrismaClient } from './lib/prisma.js';
@@ -18,6 +19,7 @@ export interface AppDeps {
   logger: Logger;
   lifecycle: Lifecycle;
   prisma: PrismaClient;
+  emailJobs: EmailJobs;
   readinessChecks?: Record<string, ReadinessCheck>;
 }
 
@@ -29,10 +31,10 @@ export interface AppDeps {
  * in-process with Supertest.
  */
 export function createApp(deps: AppDeps): Express {
-  const { config, logger, lifecycle, prisma, readinessChecks = {} } = deps;
+  const { config, logger, lifecycle, prisma, emailJobs, readinessChecks = {} } = deps;
 
   const tokens = createTokenService(config);
-  const auth = createAuthService({ prisma, config, tokens, logger });
+  const auth = createAuthService({ prisma, config, tokens, logger, emailJobs });
 
   const app = express();
   app.disable('x-powered-by');

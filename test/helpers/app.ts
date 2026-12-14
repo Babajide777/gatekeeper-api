@@ -4,13 +4,17 @@ import { createLifecycle } from '../../src/lib/lifecycle.js';
 import { createLogger } from '../../src/lib/logger.js';
 import { createPrisma, type PrismaClient } from '../../src/lib/prisma.js';
 import { TEST_DATABASE_URL } from './env.js';
+import { createFakeEmailJobs } from './fakes.js';
 
 export const TEST_JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
+/** Never connected to by the unit/db tests; they use an in-memory queue. */
+export const TEST_REDIS_URL = 'redis://localhost:6379';
 
 export const testConfig = loadConfig({
   NODE_ENV: 'test',
   DATABASE_URL: TEST_DATABASE_URL,
   JWT_ACCESS_SECRET: TEST_JWT_SECRET,
+  REDIS_URL: TEST_REDIS_URL,
 });
 export const testLogger = createLogger(testConfig);
 
@@ -20,15 +24,20 @@ export const testLogger = createLogger(testConfig);
  */
 export const testPrisma: PrismaClient = createPrisma(testConfig, testLogger);
 
-/** Builds the real app with test defaults; override any dependency per test. */
+/**
+ * Builds the real app with test defaults; override any dependency per test.
+ * Email jobs go to an in-memory recorder, returned as `queue`.
+ */
 export function buildTestApp(overrides: Partial<AppDeps> = {}) {
   const lifecycle = overrides.lifecycle ?? createLifecycle();
+  const queue = createFakeEmailJobs();
   const app = createApp({
     config: testConfig,
     logger: testLogger,
     lifecycle,
     prisma: testPrisma,
+    emailJobs: queue.emailJobs,
     ...overrides,
   });
-  return { app, lifecycle };
+  return { app, lifecycle, queue };
 }

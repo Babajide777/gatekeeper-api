@@ -6,7 +6,7 @@ import {
   generateRefreshToken,
   hashRefreshToken,
 } from '../../src/modules/auth/tokens.js';
-import { TEST_JWT_SECRET, testConfig } from '../helpers/app.js';
+import { TEST_JWT_SECRET, TEST_REDIS_URL, testConfig } from '../helpers/app.js';
 
 const tokens = createTokenService(testConfig);
 const claims = { userId: 'user-1', role: 'USER' as const, sessionId: 'session-1' };
@@ -17,6 +17,7 @@ function configWith(overrides: Record<string, string>) {
     NODE_ENV: 'test',
     DATABASE_URL: testConfig.database.url,
     JWT_ACCESS_SECRET: TEST_JWT_SECRET,
+    REDIS_URL: TEST_REDIS_URL,
     ...overrides,
   });
 }

@@ -1,7 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { errors as joseErrors, jwtVerify, SignJWT } from 'jose';
 import type { Config } from '../../config/env.js';
 import { AppError } from '../../lib/errors.js';
+import { generateSecureToken, hashToken } from '../../lib/tokens.js';
 import type { Role } from '../../generated/prisma/client.js';
 
 const ALGORITHM = 'HS256';
@@ -71,19 +71,5 @@ function invalidToken(): AppError {
   return new AppError(401, 'INVALID_TOKEN', 'Access token is invalid');
 }
 
-/**
- * Refresh tokens are opaque: 256 bits from the OS CSPRNG, base64url-encoded.
- * They carry no meaning on their own; the server looks them up by hash.
- */
-export function generateRefreshToken(): string {
-  return randomBytes(32).toString('base64url');
-}
-
-/**
- * SHA-256 rather than argon2: the token is already 256 bits of randomness, so
- * there is nothing to brute-force and a slow hash would only add latency. A
- * fast, deterministic hash also lets us look sessions up by an indexed column.
- */
-export function hashRefreshToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
+/** Refresh tokens are opaque secrets; the server looks them up by hash. */
+export { generateSecureToken as generateRefreshToken, hashToken as hashRefreshToken };

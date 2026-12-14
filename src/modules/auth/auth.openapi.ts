@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
-import { dataEnvelope, errorResponse } from '../../lib/openapi.js';
+import { dataEnvelope, dataResponse, errorResponse } from '../../lib/openapi.js';
 import { publicUserSchema } from '../users/user.dto.js';
-import { loginSchema, signupSchema } from './auth.schemas.js';
+import {
+  loginSchema,
+  resendVerificationSchema,
+  signupSchema,
+  verifyEmailSchema,
+} from './auth.schemas.js';
 
 const userPayloadSchema = z.object({ user: publicUserSchema }).strict();
 const userResponseSchema = dataEnvelope(userPayloadSchema).meta({ id: 'UserResponse' });
@@ -43,6 +48,8 @@ export const authPaths: ZodOpenApiPathsObject = {
     post: {
       tags,
       summary: 'Create an account',
+      description:
+        'Creates the account and sends a verification email. The account cannot log in until the email is verified.',
       requestBody: { content: { 'application/json': { schema: signupSchema } } },
       responses: {
         '201': {
@@ -69,6 +76,40 @@ export const authPaths: ZodOpenApiPathsObject = {
         },
         '400': errorResponse('Validation failed (`VALIDATION_ERROR`)'),
         '401': errorResponse('Email or password is incorrect (`INVALID_CREDENTIALS`)'),
+        '403': errorResponse(
+          'Correct password, but the email address is not verified yet (`EMAIL_NOT_VERIFIED`)',
+        ),
+      },
+    },
+  },
+  '/api/v1/auth/verify-email': {
+    post: {
+      tags,
+      summary: 'Verify an email address',
+      description:
+        'Redeems the token from the verification email (the `token` query parameter of its link). Each token works once and expires after 24 hours. On success a welcome email is sent and the account can log in.',
+      requestBody: { content: { 'application/json': { schema: verifyEmailSchema } } },
+      responses: {
+        '200': {
+          description: 'Email verified',
+          content: { 'application/json': { schema: userResponseSchema } },
+        },
+        '400': errorResponse(
+          'Token missing (`VALIDATION_ERROR`), or unknown, used or expired (`INVALID_VERIFICATION_TOKEN`)',
+        ),
+      },
+    },
+  },
+  '/api/v1/auth/resend-verification': {
+    post: {
+      tags,
+      summary: 'Send a new verification email',
+      description:
+        "Always answers 202 with the same message, so it can't be used to find out which emails are registered. A new email is only sent for an unverified account, at most once a minute; it invalidates earlier links.",
+      requestBody: { content: { 'application/json': { schema: resendVerificationSchema } } },
+      responses: {
+        '202': dataResponse('Request accepted', z.object({ message: z.string() })),
+        '400': errorResponse('Invalid email (`VALIDATION_ERROR`)'),
       },
     },
   },
