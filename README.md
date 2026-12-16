@@ -144,7 +144,7 @@ In development, open **Mailpit at http://localhost:8025** to read every email. S
 ## Project structure
 
 ```
-compose.yaml        local development dependencies (PostgreSQL)
+compose.yaml        local development dependencies (PostgreSQL, Redis, Mailpit)
 prisma/
   schema.prisma     data model
   migrations/       committed SQL migrations
