@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createEmailProcessor } from '../../src/jobs/email.processor.js';
+import { createEmailProcessor } from '../../src/jobs/email/email.processor.js';
 import { buildTestApp, testConfig, testLogger, testPrisma } from '../helpers/app.js';
 import { resetDatabase } from '../helpers/db.js';
 import { createFakeMailer, extractToken } from '../helpers/fakes.js';

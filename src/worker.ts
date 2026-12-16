@@ -1,8 +1,8 @@
 import { Worker } from 'bullmq';
 import express from 'express';
 import { loadConfigOrExit } from './config/load.js';
-import { EMAIL_QUEUE } from './jobs/email.jobs.js';
-import { createEmailProcessor } from './jobs/email.processor.js';
+import { EMAIL_QUEUE } from './jobs/email/email.jobs.js';
+import { createEmailProcessor } from './jobs/email/email.processor.js';
 import { createLifecycle } from './lib/lifecycle.js';
 import { createLogger } from './lib/logger.js';
 import { createSmtpMailer } from './lib/mailer.js';

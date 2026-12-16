@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
 import type { Config } from './config/env.js';
-import type { EmailJobs } from './jobs/email.queue.js';
+import type { EmailJobs } from './jobs/email/email.queue.js';
 import type { Lifecycle } from './lib/lifecycle.js';
 import type { Logger } from './lib/logger.js';
 import type { PrismaClient } from './lib/prisma.js';

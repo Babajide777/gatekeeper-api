@@ -4,7 +4,7 @@ import {
   loginNotificationEmail,
   verificationEmail,
   welcomeEmail,
-} from '../../src/jobs/email.templates.js';
+} from '../../src/jobs/email/templates/index.js';
 
 describe('email templates', () => {
   it('escapes HTML special characters', () => {

@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { loadConfigOrExit } from './config/load.js';
-import { createEmailQueue } from './jobs/email.queue.js';
+import { createEmailQueue } from './jobs/email/email.queue.js';
 import { createLifecycle } from './lib/lifecycle.js';
 import { createLogger } from './lib/logger.js';
 import { createPrisma, databaseReadinessCheck } from './lib/prisma.js';

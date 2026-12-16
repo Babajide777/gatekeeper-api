@@ -157,7 +157,9 @@ src/
   middleware/       cross-cutting Express middleware
   modules/<feature>/  routes, controller, service, schemas per feature
   worker.ts         worker entry point: queue consumer + its own health endpoints
-  jobs/             email jobs: payload schemas, queue, templates, processor
+  jobs/<type>/      one folder per kind of background job
+    email/          payload schemas, queue (API side), processor (worker side)
+      templates/    one file per email, plus the shared layout
 test/
   unit/             pure logic, no I/O
   integration/      HTTP-level tests against the real app (no services needed)

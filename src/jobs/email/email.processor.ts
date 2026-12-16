@@ -1,15 +1,15 @@
-import type { Config } from '../config/env.js';
-import type { Logger } from '../lib/logger.js';
-import type { Mailer } from '../lib/mailer.js';
-import type { PrismaClient } from '../lib/prisma.js';
-import { createOneTimeTokens } from '../modules/auth/one-time-tokens.js';
+import type { Config } from '../../config/env.js';
+import type { Logger } from '../../lib/logger.js';
+import type { Mailer } from '../../lib/mailer.js';
+import type { PrismaClient } from '../../lib/prisma.js';
+import { createOneTimeTokens } from '../../modules/auth/one-time-tokens.js';
 import {
   emailJobSchemas,
   isEmailJobName,
   type EmailJobData,
   type EmailJobName,
 } from './email.jobs.js';
-import { loginNotificationEmail, verificationEmail, welcomeEmail } from './email.templates.js';
+import { loginNotificationEmail, verificationEmail, welcomeEmail } from './templates/index.js';
 
 /** The subset of a BullMQ job the processor reads; keeps it testable without Redis. */
 export interface JobLike {

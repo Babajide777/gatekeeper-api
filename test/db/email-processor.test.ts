@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createEmailProcessor } from '../../src/jobs/email.processor.js';
+import { createEmailProcessor } from '../../src/jobs/email/email.processor.js';
 import { createOneTimeTokens } from '../../src/modules/auth/one-time-tokens.js';
 import { testConfig, testLogger } from '../helpers/app.js';
 import { createTestPrisma, resetDatabase } from '../helpers/db.js';

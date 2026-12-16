@@ -1,5 +1,5 @@
-import type { EmailJobData, EmailJobName } from '../../src/jobs/email.jobs.js';
-import type { EmailJobs } from '../../src/jobs/email.queue.js';
+import type { EmailJobData, EmailJobName } from '../../src/jobs/email/email.jobs.js';
+import type { EmailJobs } from '../../src/jobs/email/email.queue.js';
 import type { Mailer, MailMessage } from '../../src/lib/mailer.js';
 
 export interface RecordedJob<N extends EmailJobName = EmailJobName> {

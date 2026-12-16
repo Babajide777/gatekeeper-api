@@ -5,7 +5,7 @@ import { AppError, conflict } from '../../lib/errors.js';
 import type { Logger } from '../../lib/logger.js';
 import { hashPassword, needsRehash, verifyPassword } from '../../lib/password.js';
 import type { PrismaClient } from '../../lib/prisma.js';
-import type { EmailJobs } from '../../jobs/email.queue.js';
+import type { EmailJobs } from '../../jobs/email/email.queue.js';
 import { publicUserSelect, type PublicUser } from '../users/user.dto.js';
 import type {
   LoginInput,

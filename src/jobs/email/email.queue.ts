@@ -1,5 +1,5 @@
 import { Queue } from 'bullmq';
-import type { Redis } from '../lib/redis.js';
+import type { Redis } from '../../lib/redis.js';
 import { EMAIL_QUEUE, type EmailJobData, type EmailJobName } from './email.jobs.js';
 
 /** What the API needs from the queue. Tests swap in a fake that records jobs. */
