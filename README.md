@@ -65,6 +65,17 @@ How it fits together:
 
 Without `--profile app`, Compose starts only the dependencies, for running the app on the host with hot reload.
 
+### Inspection tools
+
+```bash
+docker compose --profile tools up -d
+```
+
+- **Bull Board** at http://localhost:3001: queues, job payloads, failures and retries.
+- **Redis Insight** at http://localhost:5540: keys, commands and memory, already connected to the Compose Redis.
+
+They need only Redis, so they work alongside either the host workflow or `--profile app`.
+
 ## Scripts
 
 | Script                                      | Purpose                                                    |
