@@ -1,0 +1,26 @@
+# Everything here stays out of the build context: faster builds, smaller
+# images, and no host-specific files leaking in.
+
+# Installed and built inside the image. A host node_modules (e.g. Windows) would
+# overwrite the Linux one and break native modules such as argon2.
+node_modules
+dist
+src/generated
+
+# Secrets and local config. Configuration reaches containers at runtime.
+.env
+.env.*
+!.env.example
+
+# Not needed to build or run
+.git
+.gitignore
+coverage
+test
+*.log
+.vscode
+.idea
+.DS_Store
+Dockerfile
+.dockerignore
+compose.yaml

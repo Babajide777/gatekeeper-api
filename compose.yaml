@@ -1,6 +1,36 @@
-# Local development dependencies. The API itself runs on the host (`npm run dev`)
-# and connects to these services through their published ports.
+# Two ways to run locally:
+#
+#   docker compose up -d
+#     Dependencies only (db, redis, mailpit). Run the API and worker on your
+#     machine with `npm run dev` / `npm run dev:worker` for hot reload.
+#
+#   docker compose --profile app up -d --build
+#     Everything in containers: migrations, API and worker too, built from the
+#     Dockerfile. Nothing needs to run on your machine.
+#
+# The app services read .env for secrets and settings, then override the
+# hostnames: inside the Compose network, `localhost` is the container itself,
+# so they reach the other services by service name (db, redis, mailpit).
 name: gatekeeper-api
+
+# Shared by migrate, api and worker. `x-` keys are ignored by Compose and exist
+# only to be reused with the YAML anchor (&app) and merge (<<: *app) below.
+x-app: &app
+  profiles: [app]
+  build:
+    context: .
+    target: runtime
+  image: gatekeeper-api:local
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER:-gatekeeper}:${POSTGRES_PASSWORD:-gatekeeper}@db:5432/${POSTGRES_DB:-gatekeeper}
+    REDIS_URL: redis://redis:6379
+    SMTP_HOST: mailpit
+    SMTP_PORT: 1025
+    # Run as production does: JSON logs, Secure cookies (browsers allow them on
+    # http://localhost). Docs are switched back on because this is local.
+    NODE_ENV: production
+    API_DOCS_ENABLED: 'true'
 
 services:
   db:
@@ -56,6 +86,71 @@ services:
       # If you change MAILPIT_SMTP_PORT, use the same port in SMTP_PORT.
       - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025' # SMTP
       - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025' # inbox at http://localhost:8025
+
+  # Applies pending migrations, then exits. Uses the build stage because the
+  # Prisma CLI is a dev dependency and isn't in the runtime image.
+  # Seed the admin the same way: docker compose run --rm migrate npx prisma db seed
+  migrate:
+    <<: *app
+    image: gatekeeper-api:build
+    build:
+      context: .
+      target: build
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    restart: 'no'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${API_PORT:-4000}:4000'
+    depends_on: &app-depends-on
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # The slim image has no curl, but Node has fetch. This checks /health
+      # (liveness), not /ready: a Redis blip should mark the API not ready, not
+      # unhealthy, and the API keeps serving logins and signups meanwhile.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  # Same image as the API with a different command. Nothing outside calls it,
+  # so no ports are published; its health endpoint is for Docker only.
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker.js']
+    restart: unless-stopped
+    depends_on: *app-depends-on
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4001/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
 volumes:
   pgdata:

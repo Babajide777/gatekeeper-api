@@ -42,6 +42,29 @@ npm run dev:worker         # worker, in a second terminal
 
 Emails land in Mailpit at http://localhost:8025.
 
+### Running everything in Docker
+
+The same `compose.yaml` can run the whole stack, with nothing on your machine but Docker:
+
+```bash
+cp .env.example .env                                 # secrets and settings are read from here
+docker compose --profile app up -d --build           # db, redis, mailpit, migrate, api, worker
+docker compose run --rm migrate npx prisma db seed   # create the admin (once)
+docker compose --profile app ps                      # wait for api and worker to be healthy
+docker compose --profile app logs -f api worker      # follow the logs
+docker compose --profile app down                    # stop (add -v to also delete data)
+```
+
+How it fits together:
+
+- **One image, two processes.** The Dockerfile builds a slim runtime image with only compiled code and production dependencies, running as a non-root user. `api` runs `node dist/server.js`; `worker` runs `node dist/worker.js` from the same image.
+- **Migrations run first.** `migrate` uses the Dockerfile's build stage (which still has the Prisma CLI), applies pending migrations and exits. `api` and `worker` start only after it succeeds and after `db` and `redis` are healthy.
+- **Hostnames.** Containers read `.env` but override the hosts with service names (`db`, `redis`, `mailpit`), because inside a container `localhost` is the container itself.
+- **Healthchecks** call `/health` with Node's built-in `fetch`, since the slim image has no curl.
+- **Production mode.** Containers run with `NODE_ENV=production` (JSON logs, Secure cookies), with Swagger switched back on for local use.
+
+Without `--profile app`, Compose starts only the dependencies, for running the app on the host with hot reload.
+
 ## Scripts
 
 | Script                                      | Purpose                                                    |
@@ -144,7 +167,8 @@ In development, open **Mailpit at http://localhost:8025** to read every email. S
 ## Project structure
 
 ```
-compose.yaml        local development dependencies (PostgreSQL, Redis, Mailpit)
+Dockerfile          multi-stage image for the API and worker
+compose.yaml        dependencies by default; the full stack with --profile app
 prisma/
   schema.prisma     data model
   migrations/       committed SQL migrations
