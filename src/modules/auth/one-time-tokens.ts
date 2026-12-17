@@ -67,6 +67,14 @@ export function createOneTimeTokens({ prisma, now = () => new Date() }: OneTimeT
       return row?.userId;
     },
 
+    /** Retires every outstanding token of a purpose, e.g. once a password is reset. */
+    async retireAll(userId: string, purpose: OneTimeTokenPurpose, db: Db = prisma): Promise<void> {
+      await db.oneTimeToken.updateMany({
+        where: { userId, purpose, usedAt: null },
+        data: { usedAt: now() },
+      });
+    },
+
     /** When the latest token of this purpose was issued, for resend cooldowns. */
     async lastIssuedAt(userId: string, purpose: OneTimeTokenPurpose): Promise<Date | undefined> {
       const latest = await prisma.oneTimeToken.findFirst({

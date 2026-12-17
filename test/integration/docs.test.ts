@@ -31,12 +31,14 @@ describe('API docs', () => {
 
     expect(res.body.openapi).toBe('3.1.0');
     expect(Object.keys(res.body.paths).sort()).toEqual([
+      '/api/v1/auth/forgot-password',
       '/api/v1/auth/login',
       '/api/v1/auth/logout',
       '/api/v1/auth/logout-all',
       '/api/v1/auth/me',
       '/api/v1/auth/refresh',
       '/api/v1/auth/resend-verification',
+      '/api/v1/auth/reset-password',
       '/api/v1/auth/signup',
       '/api/v1/auth/verify-email',
       '/health',

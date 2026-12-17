@@ -3,8 +3,10 @@ import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { dataEnvelope, dataResponse, errorResponse } from '../../lib/openapi.js';
 import { publicUserSchema } from '../users/user.dto.js';
 import {
+  forgotPasswordSchema,
   loginSchema,
   resendVerificationSchema,
+  resetPasswordSchema,
   signupSchema,
   verifyEmailSchema,
 } from './auth.schemas.js';
@@ -110,6 +112,34 @@ export const authPaths: ZodOpenApiPathsObject = {
       responses: {
         '202': dataResponse('Request accepted', z.object({ message: z.string() })),
         '400': errorResponse('Invalid email (`VALIDATION_ERROR`)'),
+      },
+    },
+  },
+  '/api/v1/auth/forgot-password': {
+    post: {
+      tags,
+      summary: 'Request a password reset email',
+      description:
+        "Always answers 202 with the same message, so it can't be used to find out which emails are registered. If the address has an account, a reset link is emailed (at most once a minute); it expires after 30 minutes and invalidates earlier links.",
+      requestBody: { content: { 'application/json': { schema: forgotPasswordSchema } } },
+      responses: {
+        '202': dataResponse('Request accepted', z.object({ message: z.string() })),
+        '400': errorResponse('Invalid email (`VALIDATION_ERROR`)'),
+      },
+    },
+  },
+  '/api/v1/auth/reset-password': {
+    post: {
+      tags,
+      summary: 'Set a new password',
+      description:
+        "Redeems the token from the reset email (the `token` query parameter of its link) and sets a new password. Signs the account out on every device, clears this browser's refresh cookie, and emails a security notice. An unverified account becomes verified, since opening the link proves the address.",
+      requestBody: { content: { 'application/json': { schema: resetPasswordSchema } } },
+      responses: {
+        '200': dataResponse('Password changed', z.object({ message: z.string() })),
+        '400': errorResponse(
+          'Invalid input such as a short password (`VALIDATION_ERROR`), or an unknown, used or expired token (`INVALID_RESET_TOKEN`)',
+        ),
       },
     },
   },

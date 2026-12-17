@@ -68,4 +68,24 @@ describe('one-time tokens', () => {
     const at = await tokens.lastIssuedAt(userId, 'EMAIL_VERIFICATION');
     expect(at).toBeInstanceOf(Date);
   });
+
+  it('keeps purposes apart: a verification token cannot reset a password', async () => {
+    const token = await tokens.issue(userId, 'EMAIL_VERIFICATION', HOUR);
+    await expect(tokens.consume(token, 'PASSWORD_RESET')).resolves.toBeUndefined();
+    await expect(tokens.consume(token, 'EMAIL_VERIFICATION')).resolves.toBe(userId);
+  });
+
+  it('issuing one purpose leaves the other purpose untouched', async () => {
+    const verification = await tokens.issue(userId, 'EMAIL_VERIFICATION', HOUR);
+    await tokens.issue(userId, 'PASSWORD_RESET', HOUR);
+    await expect(tokens.consume(verification, 'EMAIL_VERIFICATION')).resolves.toBe(userId);
+  });
+
+  it('retireAll invalidates every outstanding token of a purpose', async () => {
+    const reset = await tokens.issue(userId, 'PASSWORD_RESET', HOUR);
+    const verification = await tokens.issue(userId, 'EMAIL_VERIFICATION', HOUR);
+    await tokens.retireAll(userId, 'PASSWORD_RESET');
+    await expect(tokens.consume(reset, 'PASSWORD_RESET')).resolves.toBeUndefined();
+    await expect(tokens.consume(verification, 'EMAIL_VERIFICATION')).resolves.toBe(userId);
+  });
 });

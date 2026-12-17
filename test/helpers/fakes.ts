@@ -25,6 +25,8 @@ export function createFakeEmailJobs() {
       record({ name: 'welcome-email', data, jobId: `welcome-${data.userId}` }),
     sendLoginNotification: (data, sessionId) =>
       record({ name: 'login-notification', data, jobId: `login-${sessionId}` }),
+    sendPasswordResetEmail: (data) => record({ name: 'password-reset-email', data }),
+    sendPasswordChangedNotification: (data) => record({ name: 'password-changed', data }),
     close: () => Promise.resolve(),
   };
 
@@ -71,7 +73,7 @@ export function createFakeMailer() {
   };
 }
 
-/** Pulls the token out of a verification link in an email body. */
+/** Pulls the token out of a verification or reset link in an email body. */
 export function extractToken(message: MailMessage): string {
   const match = /[?&]token=([A-Za-z0-9_-]+)/.exec(message.text);
   if (!match?.[1]) throw new Error('No token link in email');

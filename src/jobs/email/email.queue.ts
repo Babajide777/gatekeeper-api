@@ -7,6 +7,8 @@ export interface EmailJobs {
   sendVerificationEmail(data: EmailJobData<'verification-email'>): Promise<void>;
   sendWelcomeEmail(data: EmailJobData<'welcome-email'>): Promise<void>;
   sendLoginNotification(data: EmailJobData<'login-notification'>, sessionId: string): Promise<void>;
+  sendPasswordResetEmail(data: EmailJobData<'password-reset-email'>): Promise<void>;
+  sendPasswordChangedNotification(data: EmailJobData<'password-changed'>): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -36,6 +38,8 @@ export function createEmailQueue(connection: Redis): EmailJobs {
     sendWelcomeEmail: (data) => add('welcome-email', data, `welcome-${data.userId}`),
     sendLoginNotification: (data, sessionId) =>
       add('login-notification', data, `login-${sessionId}`),
+    sendPasswordResetEmail: (data) => add('password-reset-email', data),
+    sendPasswordChangedNotification: (data) => add('password-changed', data),
     close: () => queue.close(),
   };
 }

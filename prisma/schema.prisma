@@ -87,12 +87,13 @@ enum SessionRevokedReason {
   LOGOUT
   LOGOUT_ALL
   REUSE_DETECTED
+  PASSWORD_RESET
 
   @@map("session_revoked_reason")
 }
 
-/// Single-use tokens sent by email: account verification now, password reset
-/// in Step 6. Like refresh tokens, only a SHA-256 hash is stored.
+/// Single-use tokens sent by email (account verification, password reset).
+/// Like refresh tokens, only a SHA-256 hash is stored.
 model OneTimeToken {
   id        String              @id @default(uuid(7)) @db.Uuid
   userId    String              @map("user_id") @db.Uuid
@@ -111,6 +112,7 @@ model OneTimeToken {
 
 enum OneTimeTokenPurpose {
   EMAIL_VERIFICATION
+  PASSWORD_RESET
 
   @@map("one_time_token_purpose")
 }

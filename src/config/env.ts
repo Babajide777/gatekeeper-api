@@ -40,6 +40,8 @@ const envSchema = z.object({
   /** Base URL of the web app that email links point to. */
   FRONTEND_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
   EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  /** Short on purpose: a reset link is a password-equivalent until used. */
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(1_440).default(30),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
   /** Port of the worker's own /health and /ready endpoints. */
@@ -89,6 +91,7 @@ export interface Config {
   };
   readonly frontendUrl: string;
   readonly emailVerificationTtlSeconds: number;
+  readonly passwordResetTtlSeconds: number;
   readonly worker: {
     readonly concurrency: number;
     readonly port: number;
@@ -154,6 +157,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }),
     frontendUrl: env.FRONTEND_URL.replace(/\/+$/, ''),
     emailVerificationTtlSeconds: env.EMAIL_VERIFICATION_TTL_HOURS * 60 * 60,
+    passwordResetTtlSeconds: env.PASSWORD_RESET_TTL_MINUTES * 60,
     worker: Object.freeze({
       concurrency: env.WORKER_CONCURRENCY,
       port: env.WORKER_PORT,

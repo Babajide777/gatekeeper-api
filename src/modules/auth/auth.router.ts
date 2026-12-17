@@ -3,8 +3,10 @@ import type { Config } from '../../config/env.js';
 import { sendData } from '../../lib/http.js';
 import { authenticate, getAuth } from '../../middleware/authenticate.js';
 import {
+  forgotPasswordSchema,
   loginSchema,
   resendVerificationSchema,
+  resetPasswordSchema,
   signupSchema,
   verifyEmailSchema,
 } from './auth.schemas.js';
@@ -103,6 +105,26 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
       },
       202,
     );
+  });
+
+  router.post('/forgot-password', async (req, res) => {
+    const input = forgotPasswordSchema.parse(req.body);
+    await auth.forgotPassword(input);
+    sendData(
+      res,
+      { message: 'If that address has an account, a password reset link is on its way.' },
+      202,
+    );
+  });
+
+  router.post('/reset-password', async (req, res) => {
+    const input = resetPasswordSchema.parse(req.body);
+    await auth.resetPassword(input, clientInfo(req));
+    // Every session was revoked, including this browser's, so drop its cookie.
+    clearRefreshCookie(res);
+    sendData(res, {
+      message: 'Your password has been changed. Log in with your new password.',
+    });
   });
 
   router.post('/refresh', async (req, res) => {

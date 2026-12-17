@@ -8,8 +8,10 @@ import type { PrismaClient } from '../../lib/prisma.js';
 import type { EmailJobs } from '../../jobs/email/email.queue.js';
 import { publicUserSelect, type PublicUser } from '../users/user.dto.js';
 import type {
+  ForgotPasswordInput,
   LoginInput,
   ResendVerificationInput,
+  ResetPasswordInput,
   SignupInput,
   VerifyEmailInput,
 } from './auth.schemas.js';
@@ -58,9 +60,11 @@ const emailNotVerified = () =>
   );
 const invalidVerificationToken = () =>
   new AppError(400, 'INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or has expired');
+const invalidResetToken = () =>
+  new AppError(400, 'INVALID_RESET_TOKEN', 'Password reset link is invalid or has expired');
 
-/** Minimum gap between verification emails for one account. */
-export const RESEND_COOLDOWN_SECONDS = 60;
+/** Minimum gap between two emails of the same kind (verification, reset) to one account. */
+export const EMAIL_COOLDOWN_SECONDS = 60;
 
 export const invalidRefreshToken = () =>
   new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
@@ -130,6 +134,15 @@ export function createAuthService(deps: AuthServiceDeps) {
       refreshTokenExpiresAt,
       sessionId: session.id,
     };
+  }
+
+  /** True if an email of this kind went to the user too recently to send another. */
+  async function inCooldown(
+    userId: string,
+    purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RESET',
+  ): Promise<boolean> {
+    const lastSent = await oneTimeTokens.lastIssuedAt(userId, purpose);
+    return !!lastSent && now().getTime() - lastSent.getTime() < EMAIL_COOLDOWN_SECONDS * 1000;
   }
 
   /** Revokes every live token from one login. Returns how many were revoked. */
@@ -237,12 +250,66 @@ export function createAuthService(deps: AuthServiceDeps) {
       });
       if (!user || user.emailVerifiedAt) return;
 
-      const lastSent = await oneTimeTokens.lastIssuedAt(user.id, 'EMAIL_VERIFICATION');
-      if (lastSent && now().getTime() - lastSent.getTime() < RESEND_COOLDOWN_SECONDS * 1000) {
-        return;
-      }
+      if (await inCooldown(user.id, 'EMAIL_VERIFICATION')) return;
       await enqueue('verification email', () =>
         emailJobs.sendVerificationEmail({ userId: user.id }),
+      );
+    },
+
+    /**
+     * Emails a reset link if the address has an account. Same answer either
+     * way, so it can't be used to discover which emails are registered.
+     */
+    async forgotPassword(input: ForgotPasswordInput): Promise<void> {
+      const user = await prisma.user.findUnique({
+        where: { email: input.email },
+        select: { id: true },
+      });
+      if (!user) return;
+      if (await inCooldown(user.id, 'PASSWORD_RESET')) return;
+      await enqueue('password reset email', () =>
+        emailJobs.sendPasswordResetEmail({ userId: user.id }),
+      );
+    },
+
+    /**
+     * Sets a new password from a reset link. In one transaction: the token is
+     * redeemed, the password replaced, any other reset links retired and every
+     * session revoked, so whoever may have had the old password is signed out
+     * everywhere. Opening the emailed link also proves the address, so an
+     * unverified account becomes verified.
+     */
+    async resetPassword(input: ResetPasswordInput, client: ClientInfo): Promise<void> {
+      const passwordHash = await hashPassword(input.password);
+      const at = now();
+
+      const userId = await prisma.$transaction(async (tx) => {
+        const id = await oneTimeTokens.consume(input.token, 'PASSWORD_RESET', tx);
+        if (!id) return undefined;
+
+        const user = await tx.user.findUniqueOrThrow({
+          where: { id },
+          select: { emailVerifiedAt: true },
+        });
+        await tx.user.update({
+          where: { id },
+          data: { passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? at },
+        });
+        await oneTimeTokens.retireAll(id, 'PASSWORD_RESET', tx);
+        await tx.session.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: { revokedAt: at, revokedReason: 'PASSWORD_RESET' },
+        });
+        return id;
+      });
+      if (!userId) throw invalidResetToken();
+
+      await enqueue('password changed notification', () =>
+        emailJobs.sendPasswordChangedNotification({
+          userId,
+          at: at.toISOString(),
+          ...(client.ip && { ip: client.ip }),
+        }),
       );
     },
 

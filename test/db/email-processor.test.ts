@@ -87,6 +87,40 @@ describe('login-notification job', () => {
   });
 });
 
+describe('password-reset-email job', () => {
+  it('sends a reset link whose token resets, and only resets', async () => {
+    await process({ name: 'password-reset-email', data: { userId } });
+
+    const [email] = fake.sent;
+    expect(email).toMatchObject({ to: 'ada@example.com', subject: 'Reset your password' });
+    expect(email!.text).toContain('http://localhost:3000/reset-password?token=');
+    expect(email!.text).toContain('30 minutes');
+
+    const tokens = createOneTimeTokens({ prisma });
+    const token = extractToken(email!);
+    await expect(tokens.consume(token, 'EMAIL_VERIFICATION')).resolves.toBeUndefined();
+    await expect(tokens.consume(token, 'PASSWORD_RESET')).resolves.toBe(userId);
+  });
+
+  it('works for unverified accounts too', async () => {
+    await process({ name: 'password-reset-email', data: { userId } });
+    expect(fake.sent).toHaveLength(1);
+  });
+});
+
+describe('password-changed job', () => {
+  it('sends a security notice with a way back in', async () => {
+    await process({
+      name: 'password-changed',
+      data: { userId, at: '2026-12-17T14:00:00.000Z', ip: '198.51.100.4' },
+    });
+    const [email] = fake.sent;
+    expect(email!.subject).toBe('Your password was changed');
+    expect(email!.text).toContain('198.51.100.4');
+    expect(email!.text).toContain('http://localhost:3000/forgot-password');
+  });
+});
+
 describe('jobs that can never succeed', () => {
   it.each([
     ['an unknown job name', { name: 'carrier-pigeon', data: { userId: 'x' } }],

@@ -29,6 +29,7 @@ describe('loadConfig', () => {
     expect(config.frontendUrl).toBe('https://app.example.com');
     expect(config.mail).toMatchObject({ host: 'localhost', port: 1025, secure: false });
     expect(config.emailVerificationTtlSeconds).toBe(24 * 60 * 60);
+    expect(config.passwordResetTtlSeconds).toBe(30 * 60);
     expect(config.worker).toEqual({ concurrency: 5, port: 4001 });
   });
 
@@ -65,6 +66,7 @@ describe('loadConfig', () => {
     ['FRONTEND_URL', 'not-a-url'],
     ['SMTP_PORT', '0'],
     ['SMTP_SECURE', 'maybe'],
+    ['PASSWORD_RESET_TTL_MINUTES', '1'],
     ['ACCESS_TOKEN_TTL_SECONDS', '10'],
     ['REFRESH_TOKEN_TTL_DAYS', '0'],
     ['PORT', 'not-a-number'],

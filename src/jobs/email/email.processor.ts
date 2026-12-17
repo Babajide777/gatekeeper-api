@@ -9,7 +9,13 @@ import {
   type EmailJobData,
   type EmailJobName,
 } from './email.jobs.js';
-import { loginNotificationEmail, verificationEmail, welcomeEmail } from './templates/index.js';
+import {
+  loginNotificationEmail,
+  passwordChangedEmail,
+  passwordResetEmail,
+  verificationEmail,
+  welcomeEmail,
+} from './templates/index.js';
 
 /** The subset of a BullMQ job the processor reads; keeps it testable without Redis. */
 export interface JobLike {
@@ -35,6 +41,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
   const { prisma, mailer, config, logger, now = () => new Date() } = deps;
   const oneTimeTokens = createOneTimeTokens({ prisma, now });
   const ttlHours = config.emailVerificationTtlSeconds / 3600;
+  const resetTtlMinutes = config.passwordResetTtlSeconds / 60;
 
   async function findUser(userId: string, log: Logger) {
     const user = await prisma.user.findUnique({
@@ -101,6 +108,42 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
     log.info('Login notification sent');
   }
 
+  async function sendPasswordReset(data: EmailJobData<'password-reset-email'>, log: Logger) {
+    const user = await findUser(data.userId, log);
+    if (!user) return;
+
+    const token = await oneTimeTokens.issue(
+      user.id,
+      'PASSWORD_RESET',
+      config.passwordResetTtlSeconds,
+    );
+    const link = `${config.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    await mailer.send(
+      passwordResetEmail({
+        to: user.email,
+        name: user.name,
+        link,
+        expiresInMinutes: resetTtlMinutes,
+      }),
+    );
+    log.info('Password reset email sent');
+  }
+
+  async function sendPasswordChanged(data: EmailJobData<'password-changed'>, log: Logger) {
+    const user = await findUser(data.userId, log);
+    if (!user) return;
+    await mailer.send(
+      passwordChangedEmail({
+        to: user.email,
+        name: user.name,
+        at: new Date(data.at),
+        ip: data.ip,
+        forgotPasswordLink: `${config.frontendUrl}/forgot-password`,
+      }),
+    );
+    log.info('Password changed notification sent');
+  }
+
   return async function processEmailJob(job: JobLike): Promise<void> {
     const log = logger.child({ jobId: job.id, job: job.name });
 
@@ -123,6 +166,16 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
       case 'login-notification': {
         const data = parse('login-notification', job.data, log);
         if (data) await sendLoginNotification(data, log);
+        return;
+      }
+      case 'password-reset-email': {
+        const data = parse('password-reset-email', job.data, log);
+        if (data) await sendPasswordReset(data, log);
+        return;
+      }
+      case 'password-changed': {
+        const data = parse('password-changed', job.data, log);
+        if (data) await sendPasswordChanged(data, log);
         return;
       }
     }
