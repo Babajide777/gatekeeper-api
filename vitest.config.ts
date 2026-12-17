@@ -33,11 +33,11 @@ export default defineConfig({
         },
       },
       {
-        // Needs PostgreSQL *and* Redis: the real queue, worker and SMTP path.
+        // Needs PostgreSQL *and* Redis: the real cache, queue, worker and SMTP.
         extends: true,
         test: {
-          name: 'queue',
-          include: ['test/queue/**/*.test.ts'],
+          name: 'redis',
+          include: ['test/redis/**/*.test.ts'],
           globalSetup: ['test/db/global-setup.ts'],
           fileParallelism: false,
           hookTimeout: 60_000,

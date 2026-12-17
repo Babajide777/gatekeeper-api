@@ -41,6 +41,7 @@ describe('API docs', () => {
       '/api/v1/auth/reset-password',
       '/api/v1/auth/signup',
       '/api/v1/auth/verify-email',
+      '/api/v1/users',
       '/health',
       '/ready',
     ]);

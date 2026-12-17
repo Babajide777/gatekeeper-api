@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { createRedisCache } from './lib/cache.js';
 import { loadConfigOrExit } from './config/load.js';
 import { createEmailQueue } from './jobs/email/email.queue.js';
 import { createLifecycle } from './lib/lifecycle.js';
@@ -15,6 +16,7 @@ const lifecycle = createLifecycle();
 const prisma = createPrisma(config, logger);
 const redis = createRedis(config, logger, 'producer');
 const emailJobs = createEmailQueue(redis);
+const cache = createRedisCache(redis, logger);
 
 const checkDatabase = databaseReadinessCheck(prisma);
 const app = createApp({
@@ -23,6 +25,7 @@ const app = createApp({
   lifecycle,
   prisma,
   emailJobs,
+  cache,
   readinessChecks: { database: checkDatabase, redis: redisReadinessCheck(redis) },
 });
 

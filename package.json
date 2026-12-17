@@ -26,7 +26,7 @@
     "test": "vitest run --project unit --project db",
     "test:unit": "vitest run --project unit",
     "test:db": "vitest run --project db",
-    "test:queue": "vitest run --project queue",
+    "test:redis": "vitest run --project redis",
     "test:all": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

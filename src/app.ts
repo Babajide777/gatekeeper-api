@@ -1,6 +1,7 @@
 import cookieParser from 'cookie-parser';
 import express, { type Express } from 'express';
 import type { Config } from './config/env.js';
+import type { Cache } from './lib/cache.js';
 import type { EmailJobs } from './jobs/email/email.queue.js';
 import type { Lifecycle } from './lib/lifecycle.js';
 import type { Logger } from './lib/logger.js';
@@ -13,6 +14,8 @@ import { createAuthService } from './modules/auth/auth.service.js';
 import { createTokenService } from './modules/auth/tokens.js';
 import { createDocsRouter } from './modules/docs/docs.router.js';
 import { createHealthRouter, type ReadinessCheck } from './modules/health/health.router.js';
+import { createUsersRouter } from './modules/users/users.router.js';
+import { createUsersService } from './modules/users/users.service.js';
 
 export interface AppDeps {
   config: Config;
@@ -20,6 +23,7 @@ export interface AppDeps {
   lifecycle: Lifecycle;
   prisma: PrismaClient;
   emailJobs: EmailJobs;
+  cache: Cache;
   readinessChecks?: Record<string, ReadinessCheck>;
 }
 
@@ -31,10 +35,11 @@ export interface AppDeps {
  * in-process with Supertest.
  */
 export function createApp(deps: AppDeps): Express {
-  const { config, logger, lifecycle, prisma, emailJobs, readinessChecks = {} } = deps;
+  const { config, logger, lifecycle, prisma, emailJobs, cache, readinessChecks = {} } = deps;
 
   const tokens = createTokenService(config);
-  const auth = createAuthService({ prisma, config, tokens, logger, emailJobs });
+  const users = createUsersService({ prisma, cache, config });
+  const auth = createAuthService({ prisma, config, tokens, logger, emailJobs, users });
 
   const app = express();
   app.disable('x-powered-by');
@@ -49,6 +54,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(createHealthRouter({ lifecycle, readinessChecks }));
 
   app.use('/api/v1/auth', createAuthRouter({ config, auth, tokens }));
+  app.use('/api/v1/users', createUsersRouter({ users, tokens }));
 
   if (config.docs.enabled) {
     app.use('/docs', createDocsRouter());

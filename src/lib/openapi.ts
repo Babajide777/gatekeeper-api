@@ -6,6 +6,21 @@ export function dataEnvelope<T extends z.ZodType>(schema: T) {
   return z.object({ data: schema }).strict();
 }
 
+/** Wraps a list schema in the `{ data, meta }` collection envelope. */
+export function pageEnvelope<T extends z.ZodType>(item: T) {
+  return z
+    .object({
+      data: z.array(item),
+      meta: z.object({
+        limit: z.number().int(),
+        nextCursor: z.string().nullable().meta({
+          description: 'Pass as `cursor` for the next page; null on the last page',
+        }),
+      }),
+    })
+    .strict();
+}
+
 /** Shorthand for documenting a success status with an enveloped body. */
 export function dataResponse(description: string, schema: z.ZodType): ZodOpenApiResponseObject {
   return {

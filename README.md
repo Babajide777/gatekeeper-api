@@ -137,6 +137,12 @@ Every JSON response has exactly one top-level key. Successes are `{ data }` and 
 | `POST` | `/auth/logout-all` | Bearer         | Revokes every session for the user, on all devices → `204`                  |
 | `GET`  | `/auth/me`         | Bearer         | The current user                                                            |
 
+### Roles and the users list
+
+- **Roles.** Every account is `USER` or `ADMIN`; signup always creates `USER`, and the first admin comes from `npm run db:seed`. `requireRole('ADMIN')` guards admin routes after `authenticate`, returning `401` without a token and `403 FORBIDDEN` with the wrong role. The role travels in the access token, so a role change takes effect when the user's current token expires (at most 15 minutes).
+- **Cursor pagination.** `GET /users` returns newest first. Pass `meta.nextCursor` back as `cursor` for the next page; it is `null` on the last page. Pages are keyset queries on `(created_at, id)`, backed by an index, so every page costs the same however deep you go, and rows added in the meantime never cause duplicates or gaps. The cursor is opaque (base64url).
+- **Caching.** Cache-aside in Redis: each page is cached for `USERS_CACHE_TTL_SECONDS` (60 s), and the `X-Cache` header says `HIT` or `MISS`. Signup, email verification and password reset invalidate the whole namespace with a single `INCR` of a version number embedded in every key, so stale pages become unreachable at once and expire by themselves; nothing has to scan or delete keys. If Redis is unavailable, the cache fails open and pages come straight from Postgres.
+
 ### Emails
 
 | Trigger        | Email                       | Notes                                                                           |
@@ -206,7 +212,7 @@ test/
   unit/             pure logic, no I/O
   integration/      HTTP-level tests against the real app (no services needed)
   db/               tests against a real PostgreSQL test database
-  queue/            end-to-end email pipeline: real Redis, BullMQ worker and SMTP
+  redis/            real Redis: the cache, and the email pipeline through BullMQ and SMTP
 ```
 
 ## Roadmap
@@ -217,7 +223,7 @@ test/
 - [x] 4. Core auth — signup, login, refresh rotation, logout
 - [x] 5. Email pipeline — BullMQ worker, verification and notification emails
 - [x] 6. Password reset
-- [ ] 7. Users — RBAC, paginated admin listing, Redis caching
+- [x] 7. Users — RBAC, paginated admin listing, Redis caching
 - [ ] 8. Hardening — helmet, CORS, rate limiting
 - [x] 9. Swagger — OpenAPI generated from Zod schemas (brought forward)
 - [ ] 10. Full test suite

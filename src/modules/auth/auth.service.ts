@@ -6,6 +6,7 @@ import type { Logger } from '../../lib/logger.js';
 import { hashPassword, needsRehash, verifyPassword } from '../../lib/password.js';
 import type { PrismaClient } from '../../lib/prisma.js';
 import type { EmailJobs } from '../../jobs/email/email.queue.js';
+import type { UsersService } from '../users/users.service.js';
 import { publicUserSelect, type PublicUser } from '../users/user.dto.js';
 import type {
   ForgotPasswordInput,
@@ -46,6 +47,8 @@ export interface AuthServiceDeps {
   tokens: TokenService;
   logger: Logger;
   emailJobs: EmailJobs;
+  /** Used to invalidate cached user listings when an account changes. */
+  users: Pick<UsersService, 'invalidate'>;
   /** Injectable clock so tests can move time without fake timers. */
   now?: () => Date;
 }
@@ -80,7 +83,7 @@ function truncate(value: string | undefined, max: number): string | null {
 }
 
 export function createAuthService(deps: AuthServiceDeps) {
-  const { prisma, config, tokens, logger, emailJobs, now = () => new Date() } = deps;
+  const { prisma, config, tokens, logger, emailJobs, users, now = () => new Date() } = deps;
   const refreshTtlMs = config.auth.refreshTokenTtlSeconds * 1000;
   const oneTimeTokens = createOneTimeTokens({ prisma, now });
 
@@ -170,6 +173,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         throw err;
       }
 
+      await users.invalidate();
       await enqueue('verification email', () =>
         emailJobs.sendVerificationEmail({ userId: user.id }),
       );
@@ -233,6 +237,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         });
       });
       if (!user) throw invalidVerificationToken();
+      await users.invalidate();
 
       await enqueue('welcome email', () => emailJobs.sendWelcomeEmail({ userId: user.id }));
       return user;
@@ -303,6 +308,8 @@ export function createAuthService(deps: AuthServiceDeps) {
         return id;
       });
       if (!userId) throw invalidResetToken();
+      // A reset can verify the account, which the listing shows.
+      await users.invalidate();
 
       await enqueue('password changed notification', () =>
         emailJobs.sendPasswordChangedNotification({

@@ -43,6 +43,9 @@ const envSchema = z.object({
   /** Short on purpose: a reset link is a password-equivalent until used. */
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(1_440).default(30),
 
+  /** How long a page of the admin user list may be served from Redis. */
+  USERS_CACHE_TTL_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
+
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
   /** Port of the worker's own /health and /ready endpoints. */
   WORKER_PORT: z.coerce.number().int().min(1).max(65_535).default(4001),
@@ -95,6 +98,9 @@ export interface Config {
   readonly worker: {
     readonly concurrency: number;
     readonly port: number;
+  };
+  readonly cache: {
+    readonly usersTtlSeconds: number;
   };
 }
 
@@ -162,5 +168,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       concurrency: env.WORKER_CONCURRENCY,
       port: env.WORKER_PORT,
     }),
+    cache: Object.freeze({ usersTtlSeconds: env.USERS_CACHE_TTL_SECONDS }),
   });
 }

@@ -2,6 +2,7 @@ import { createDocument } from 'zod-openapi';
 import { authPaths } from '../auth/auth.openapi.js';
 import { REFRESH_COOKIE } from '../auth/auth.router.js';
 import { healthPaths } from '../health/health.openapi.js';
+import { usersPaths } from '../users/users.openapi.js';
 
 /**
  * Builds the OpenAPI 3.1 document from the same Zod schemas the routes use to
@@ -19,9 +20,10 @@ export function createOpenApiDocument() {
     },
     tags: [
       { name: 'Auth', description: 'Accounts, sessions and tokens' },
+      { name: 'Users', description: 'User administration (admin only)' },
       { name: 'Health', description: 'Probes for orchestrators and load balancers' },
     ],
-    paths: { ...healthPaths, ...authPaths },
+    paths: { ...healthPaths, ...authPaths, ...usersPaths },
     components: {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
