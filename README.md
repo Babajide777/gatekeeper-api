@@ -1,12 +1,25 @@
 # gatekeeper-api
 
-Production-grade authentication API built with Express 5 and TypeScript.
+[![CI](https://github.com/Babajide777/gatekeeper-api/actions/workflows/ci.yml/badge.svg)](https://github.com/Babajide777/gatekeeper-api/actions/workflows/ci.yml)
 
-> Work in progress — built in reviewed steps. See the roadmap below.
+A production-grade authentication API: accounts, email verification, sessions with refresh-token rotation, password reset and admin user management, with the operational groundwork a real service needs. Built with Express 5 and TypeScript, backed by PostgreSQL and Redis, and shipped as one Docker image that runs as an API and a background worker.
+
+## Highlights
+
+- **Auth done properly.** argon2id hashing, 15-minute JWT access tokens, single-use refresh tokens in an httpOnly `SameSite=Strict` cookie with reuse detection that revokes the whole session family, and no account enumeration anywhere.
+- **Background email pipeline.** A separate BullMQ worker sends verification, welcome, sign-in and password emails with retries. No secrets ever sit in the queue, and an outage of the queue never fails a request.
+- **Built to run.** Zod-validated config, structured JSON logs with request IDs, liveness and readiness probes, graceful shutdown, Redis-backed rate limits, strict security headers and CORS.
+- **Admin API.** Role-based access, cursor-paginated user listing, and Redis cache-aside with O(1) invalidation.
+- **Documented and tested.** OpenAPI 3.1 and Swagger UI generated from the same Zod schemas that validate requests; 243 tests against real PostgreSQL and Redis, including the real processes, at ~98% line coverage with an enforced gate in CI.
+- **Containerised.** Multi-stage, non-root image; Compose runs dependencies only or the full stack, plus optional queue and Redis inspection tools.
 
 ## Stack
 
-Express 5 · TypeScript (strict) · Prisma + PostgreSQL · Redis · BullMQ · Nodemailer · Zod · Swagger (OpenAPI 3.1) · Vitest + Supertest
+Express 5 · TypeScript (strict) · Prisma 7 + PostgreSQL 18 · Redis 8 · BullMQ · Nodemailer · Zod · OpenAPI 3.1 / Swagger UI · Vitest + Supertest · Docker · GitHub Actions
+
+## Contents
+
+[Architecture](#architecture) · [Getting started](#getting-started) · [Configuration](#configuration) · [API](#api) · [Security](#security) · [Database](#database) · [Operational behaviour](#operational-behaviour) · [Testing](#testing) · [Continuous integration](#continuous-integration) · [Design decisions](#design-decisions) · [Project structure](#project-structure)
 
 ## Architecture
 
@@ -237,9 +250,40 @@ Principles the suite follows:
 - **Failure paths are first-class.** Redis or the queue going down, SMTP failures and retries, expired and reused tokens, concurrent signups and refreshes (including a deterministically forced race), shutdown timeouts.
 - **Coverage gate.** About 98% of lines and 90% of branches; `test:coverage` fails below 95% lines and statements, 95% functions and 88% branches. Entry points are excluded from the in-process numbers because the process tests exercise them in child processes.
 
+## Continuous integration
+
+Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on Ubuntu, with PostgreSQL 18 and Redis 8 as service containers (the same versions as Compose):
+
+1. `npm ci` with the npm cache, then generate the Prisma client
+2. Format check, lint (type-aware ESLint), typecheck and build
+3. Every test group with the coverage gate; the HTML/LCOV report is uploaded as an artifact
+4. `npm audit` of production dependencies, failing on high severity
+
+The workflow has read-only permissions and cancels superseded runs. Dependabot opens weekly PRs for npm packages, GitHub Actions and the Docker base image, so updates arrive already tested.
+
+## Design decisions
+
+The choices that shaped the codebase, and what each one trades off:
+
+| Decision                                                                  | Why                                                                                                         | Trade-off                                                                     |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Stateless JWT access tokens, stateful refresh sessions in Postgres        | No database hit to authenticate a request; sessions stay durable and auditable, and survive a Redis restart | A revoked session's access token lives until it expires (≤ 15 min)            |
+| Refresh-token families with reuse detection                               | A replayed token reveals theft; revoking the family kicks out both copies                                   | A legitimate client that double-submits a refresh is logged out               |
+| A monolith plus a worker, not microservices                               | One codebase, one database, one image; email can't slow down or crash HTTP                                  | The worker scales with the same code, not independently                       |
+| Worker generates email tokens at send time                                | No usable secret is ever stored in Redis                                                                    | A retried job issues a fresh link, invalidating the previous one              |
+| Queue failures don't fail the request                                     | Signup and login stay up when Redis is down                                                                 | Without an outbox, an email can be lost; every email here can be re-triggered |
+| Keyset pagination with opaque cursors                                     | Constant cost per page and no duplicates or gaps as data changes                                            | No "jump to page 7"                                                           |
+| Versioned cache namespaces                                                | Invalidation is one `INCR`; no key scans, no delete races                                                   | Orphaned entries linger until their TTL                                       |
+| Rate limits and cache fail open                                           | A Redis outage degrades protection, not availability                                                        | Brief windows without rate limiting during an outage                          |
+| Config as a pure `loadConfig()`, dependencies injected into `createApp()` | Every module is testable without the environment or real services                                           | Slightly more wiring in the entry points                                      |
+| `{ data }` / `{ error }` envelope with stable error codes                 | One client-side code path; clients branch on `error.code`, not messages                                     | A little more nesting than bare resources                                     |
+
+Possible next steps: a transactional outbox for guaranteed email delivery, OpenTelemetry tracing and metrics, TOTP two-factor auth, account deletion and data export, and building and scanning the image in CI.
+
 ## Project structure
 
 ```
+.github/            CI workflow and Dependabot configuration
 Dockerfile          multi-stage image for the API and worker
 compose.yaml        dependencies by default; the full stack with --profile app
 prisma/
@@ -250,9 +294,9 @@ src/
   app.ts            builds the Express app (no listen) — imported by tests
   server.ts         process entry point: listen, signals, shutdown
   config/           env parsing and validation
-  lib/              shared infrastructure clients (logger, prisma, redis, queue)
+  lib/              shared infrastructure: logger, prisma, redis, cache, mailer, pagination
   middleware/       cross-cutting Express middleware
-  modules/<feature>/  routes, controller, service, schemas per feature
+  modules/<feature>/  router, service, Zod schemas and OpenAPI docs per feature
   worker.ts         worker entry point: queue consumer + its own health endpoints
   jobs/<type>/      one folder per kind of background job
     email/          payload schemas, queue (API side), processor (worker side)
@@ -263,17 +307,3 @@ test/
   db/               tests against a real PostgreSQL test database
   redis/            real Redis: the cache, and the email pipeline through BullMQ and SMTP
 ```
-
-## Roadmap
-
-- [x] 1. Scaffold — tooling, structure, scripts
-- [x] 2. Skeleton — config, logging, errors, health, graceful shutdown
-- [x] 3. Database — Prisma schema, migrations, admin seed
-- [x] 4. Core auth — signup, login, refresh rotation, logout
-- [x] 5. Email pipeline — BullMQ worker, verification and notification emails
-- [x] 6. Password reset
-- [x] 7. Users — RBAC, paginated admin listing, Redis caching
-- [x] 8. Hardening — helmet, CORS, rate limiting
-- [x] 9. Swagger — OpenAPI generated from Zod schemas (brought forward)
-- [x] 10. Full test suite
-- [ ] 11. CI and documentation
