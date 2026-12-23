@@ -36,6 +36,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --omit=optional
 
+# Remove the package managers bundled with the Node image. The container only
+# ever runs `node`, so npm, npx and corepack are dead weight in production and
+# carry their own dependency tree of vulnerabilities (they account for every
+# finding the image scan reported). The build stage keeps them for the
+# migrate and seed tasks.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 # Only the compiled output comes across: no source, tests or dev tooling.
 COPY --from=build /app/dist ./dist
 
