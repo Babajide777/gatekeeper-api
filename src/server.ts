@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { RedisStore, type RedisReply } from 'rate-limit-redis';
 import { createRedisCache } from './lib/cache.js';
 import { loadConfigOrExit } from './config/load.js';
 import { createEmailQueue } from './jobs/email/email.queue.js';
@@ -26,6 +27,14 @@ const app = createApp({
   prisma,
   emailJobs,
   cache,
+  // Counters in Redis are shared by every API instance, so a client can't
+  // multiply its allowance by hitting different containers.
+  rateLimitStore: (name) =>
+    new RedisStore({
+      prefix: `rl:${name}:`,
+      sendCommand: (command: string, ...args: string[]) =>
+        redis.call(command, ...args) as Promise<RedisReply>,
+    }),
   readinessChecks: { database: checkDatabase, redis: redisReadinessCheck(redis) },
 });
 

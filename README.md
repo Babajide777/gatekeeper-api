@@ -173,6 +173,31 @@ In development, open **Mailpit at http://localhost:8025** to read every email. S
 - **No account enumeration on login.** Unknown emails and wrong passwords return the same error after the same amount of hashing work.
 - **Known trade-off.** After logout, an already-issued access token stays valid until it expires (at most 15 minutes). Shorter TTLs or a deny-list would close that window at the cost of more refreshes or a lookup per request.
 
+## Security
+
+### Rate limits
+
+Counters live in Redis, so every API instance shares them. Exceeding one returns `429 RATE_LIMITED` in the usual error envelope, with IETF `RateLimit` / `RateLimit-Policy` headers and `Retry-After`. If Redis is unavailable the limiter lets requests through rather than locking everyone out.
+
+| Scope                                         | Limit        | Why                                                                     |
+| --------------------------------------------- | ------------ | ----------------------------------------------------------------------- |
+| Every `/api/v1` request, per IP               | 300 / 15 min | Ceiling against floods and scrapers                                     |
+| Login, per IP                                 | 20 / 15 min  | Password guessing from one machine                                      |
+| **Failed** logins, per account                | 5 / 15 min   | Distributed guessing against one account; successful logins never count |
+| Signup, per IP                                | 10 / hour    | Mass account creation                                                   |
+| Resend verification + forgot password, per IP | 10 / hour    | Email bombing (on top of the per-account one-minute cooldown)           |
+| Verify email + reset password, per IP         | 20 / 15 min  | Token guessing (already infeasible at 256 bits)                         |
+| Refresh, per IP                               | 60 / 15 min  | A client needs about four an hour                                       |
+
+Health probes and Swagger are never limited.
+
+### Headers, CORS and proxies
+
+- **Security headers (helmet).** API responses carry `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, the strictest policy, because JSON never needs to load anything. They also carry `X-Frame-Options: DENY`, `nosniff`, HSTS and `Referrer-Policy: no-referrer`. Swagger UI, the one HTML page, gets helmet's standard page policy instead.
+- **CORS.** Only `CORS_ORIGINS` (default: `FRONTEND_URL`) may call the API from a browser with credentials; other origins get no CORS headers, so browsers block them. CORS only governs browsers, so it complements authentication rather than replacing it.
+- **Cookies across ports.** `localhost:3000` and `localhost:4000` are the same _site_, so the `SameSite=Strict` refresh cookie still flows. The frontend must call with `credentials: 'include'`.
+- **Behind a proxy**, set `TRUST_PROXY` to the number of proxies in front of the app (usually `1`). Otherwise `req.ip` is the proxy's address and every client shares one rate-limit bucket. Setting it higher than reality lets clients spoof their IP with `X-Forwarded-For`; a test checks that spoofing has no effect with the default.
+
 ## Database
 
 - **Prisma 7 with the `pg` driver adapter.** There is no query-engine binary at runtime; the client is generated into `src/generated/prisma` (git-ignored) by `prisma generate`, which every relevant script runs first.
@@ -224,7 +249,7 @@ test/
 - [x] 5. Email pipeline — BullMQ worker, verification and notification emails
 - [x] 6. Password reset
 - [x] 7. Users — RBAC, paginated admin listing, Redis caching
-- [ ] 8. Hardening — helmet, CORS, rate limiting
+- [x] 8. Hardening — helmet, CORS, rate limiting
 - [x] 9. Swagger — OpenAPI generated from Zod schemas (brought forward)
 - [ ] 10. Full test suite
 - [ ] 11. CI and documentation

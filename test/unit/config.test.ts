@@ -31,6 +31,40 @@ describe('loadConfig', () => {
     expect(config.emailVerificationTtlSeconds).toBe(24 * 60 * 60);
     expect(config.passwordResetTtlSeconds).toBe(30 * 60);
     expect(config.worker).toEqual({ concurrency: 5, port: 4001 });
+    expect(config.http.trustProxy).toBe(false);
+  });
+
+  it('defaults CORS to the frontend origin and parses an explicit list', () => {
+    expect(loadConfig(required).http.corsOrigins).toEqual(['http://localhost:3000']);
+    expect(
+      loadConfig({
+        ...required,
+        CORS_ORIGINS: 'https://app.example.com, https://admin.example.com/',
+      }).http.corsOrigins,
+    ).toEqual(['https://app.example.com', 'https://admin.example.com']);
+  });
+
+  it.each(['app.example.com', 'https://app.example.com/path', 'ftp://files.example.com'])(
+    'rejects CORS origin %s',
+    (origin) => {
+      expect(() => loadConfig({ ...required, CORS_ORIGINS: origin })).toThrow('CORS_ORIGINS');
+    },
+  );
+
+  it.each([
+    ['false', false],
+    ['true', true],
+    ['1', 1],
+    ['loopback', 'loopback'],
+  ])('parses TRUST_PROXY=%s', (value, expected) => {
+    expect(loadConfig({ ...required, TRUST_PROXY: value }).http.trustProxy).toBe(expected);
+  });
+
+  it('enables rate limiting by default', () => {
+    expect(loadConfig(required).http.rateLimitEnabled).toBe(true);
+    expect(loadConfig({ ...required, RATE_LIMIT_ENABLED: 'false' }).http.rateLimitEnabled).toBe(
+      false,
+    );
   });
 
   it('sends cookies over HTTPS only in production', () => {

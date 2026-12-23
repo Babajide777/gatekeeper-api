@@ -2,6 +2,7 @@ import { Router, type CookieOptions, type Request, type Response } from 'express
 import type { Config } from '../../config/env.js';
 import { sendData } from '../../lib/http.js';
 import { authenticate, getAuth } from '../../middleware/authenticate.js';
+import type { RateLimiters } from '../../middleware/rate-limit.js';
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -26,6 +27,7 @@ export interface AuthRouterDeps {
   config: Config;
   auth: AuthService;
   tokens: TokenService;
+  limits: RateLimiters;
 }
 
 function clientInfo(req: Request): ClientInfo {
@@ -45,7 +47,7 @@ function readRefreshCookie(req: Request): string | undefined {
  * therefore XSS) can't read it. The access token goes in the response body;
  * the client keeps it in memory and sends it as a Bearer header.
  */
-export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Router {
+export function createAuthRouter({ config, auth, tokens, limits }: AuthRouterDeps): Router {
   const router = Router();
 
   const cookieOptions: CookieOptions = {
@@ -78,23 +80,23 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
     res.clearCookie(REFRESH_COOKIE, cookieOptions);
   }
 
-  router.post('/signup', async (req, res) => {
+  router.post('/signup', limits.signup, async (req, res) => {
     const input = signupSchema.parse(req.body);
     const user = await auth.signup(input);
     sendData(res, { user }, 201);
   });
 
-  router.post('/login', async (req, res) => {
+  router.post('/login', limits.login, limits.loginAccount, async (req, res) => {
     const input = loginSchema.parse(req.body);
     sendTokens(res, await auth.login(input, clientInfo(req)));
   });
 
-  router.post('/verify-email', async (req, res) => {
+  router.post('/verify-email', limits.tokenRedeem, async (req, res) => {
     const input = verifyEmailSchema.parse(req.body);
     sendData(res, { user: await auth.verifyEmail(input) });
   });
 
-  router.post('/resend-verification', async (req, res) => {
+  router.post('/resend-verification', limits.email, async (req, res) => {
     const input = resendVerificationSchema.parse(req.body);
     await auth.resendVerification(input);
     sendData(
@@ -107,7 +109,7 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
     );
   });
 
-  router.post('/forgot-password', async (req, res) => {
+  router.post('/forgot-password', limits.email, async (req, res) => {
     const input = forgotPasswordSchema.parse(req.body);
     await auth.forgotPassword(input);
     sendData(
@@ -117,7 +119,7 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
     );
   });
 
-  router.post('/reset-password', async (req, res) => {
+  router.post('/reset-password', limits.tokenRedeem, async (req, res) => {
     const input = resetPasswordSchema.parse(req.body);
     await auth.resetPassword(input, clientInfo(req));
     // Every session was revoked, including this browser's, so drop its cookie.
@@ -127,7 +129,7 @@ export function createAuthRouter({ config, auth, tokens }: AuthRouterDeps): Rout
     });
   });
 
-  router.post('/refresh', async (req, res) => {
+  router.post('/refresh', limits.refresh, async (req, res) => {
     try {
       const token = readRefreshCookie(req);
       if (!token) throw invalidRefreshToken();

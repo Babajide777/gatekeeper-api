@@ -16,6 +16,8 @@ export const testConfig = loadConfig({
   DATABASE_URL: TEST_DATABASE_URL,
   JWT_ACCESS_SECRET: TEST_JWT_SECRET,
   REDIS_URL: TEST_REDIS_URL,
+  // Most suites send many requests from one IP; rate limits get their own tests.
+  RATE_LIMIT_ENABLED: 'false',
 });
 export const testLogger = createLogger(testConfig);
 

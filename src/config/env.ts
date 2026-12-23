@@ -43,6 +43,20 @@ const envSchema = z.object({
   /** Short on purpose: a reset link is a password-equivalent until used. */
   PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(1_440).default(30),
 
+  /**
+   * Browser origins allowed to call the API with credentials (cookies), comma
+   * separated. Defaults to FRONTEND_URL.
+   */
+  CORS_ORIGINS: z.string().optional(),
+  /**
+   * How many reverse proxies sit in front of the app, so req.ip is the real
+   * client and not the proxy: false (none), a hop count, or Express's named
+   * values such as "loopback". Never "true" behind an untrusted network.
+   */
+  TRUST_PROXY: z.string().default('false'),
+  /** Rate limiting on the API. On unless explicitly switched off. */
+  RATE_LIMIT_ENABLED: z.stringbool().default(true),
+
   /** How long a page of the admin user list may be served from Redis. */
   USERS_CACHE_TTL_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
 
@@ -102,6 +116,34 @@ export interface Config {
   readonly cache: {
     readonly usersTtlSeconds: number;
   };
+  readonly http: {
+    readonly corsOrigins: readonly string[];
+    readonly trustProxy: boolean | number | string;
+    readonly rateLimitEnabled: boolean;
+  };
+}
+
+/** "false" → false, "true" → true, "2" → 2, anything else as Express's named value. */
+function parseTrustProxy(value: string): boolean | number | string {
+  if (value === 'false') return false;
+  if (value === 'true') return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+}
+
+function parseOrigins(value: string | undefined, fallback: string): string[] {
+  const origins = (value ?? fallback)
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  for (const origin of origins) {
+    if (!/^https?:\/\/[^/]+$/.test(origin)) {
+      throw new ConfigError(
+        `Invalid environment configuration:\n✖ "${origin}" is not an origin like https://app.example.com\n  → at CORS_ORIGINS`,
+      );
+    }
+  }
+  return origins;
 }
 
 export class ConfigError extends Error {
@@ -169,5 +211,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       port: env.WORKER_PORT,
     }),
     cache: Object.freeze({ usersTtlSeconds: env.USERS_CACHE_TTL_SECONDS }),
+    http: Object.freeze({
+      corsOrigins: Object.freeze(parseOrigins(env.CORS_ORIGINS, env.FRONTEND_URL)),
+      trustProxy: parseTrustProxy(env.TRUST_PROXY),
+      rateLimitEnabled: env.RATE_LIMIT_ENABLED,
+    }),
   });
 }
