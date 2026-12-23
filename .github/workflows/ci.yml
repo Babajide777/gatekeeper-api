@@ -89,3 +89,97 @@ jobs:
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  # Builds the runtime image, scans it, and on main publishes it to GitHub
+  # Container Registry. Runs only once the code checks have passed.
+  image:
+    name: Build, scan and publish image
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Push to ghcr.io with the workflow's own token; no stored secrets.
+      packages: write
+      # Upload the vulnerability report to the repository's Security tab.
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Third-party actions are pinned to a full commit SHA, so a moved or
+      # compromised tag can't change what runs here. Dependabot updates them.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Layers are cached in GitHub Actions' cache, so a code-only change
+      # reuses the dependency layers instead of reinstalling them.
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: gatekeeper-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # A full report of every finding, shown under Security > Code scanning.
+      - name: Scan image (report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: gatekeeper-api:ci
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: '0'
+
+      - name: Upload scan report
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: container-image
+
+      # The gate: fail on HIGH or CRITICAL vulnerabilities that have a fix
+      # available. Unfixed ones are reported above but can't be acted on yet.
+      - name: Scan image (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: gatekeeper-api:ci
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          # Reuse the database the report step just downloaded.
+          skip-setup-trivy: true
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Rebuilds from the warm cache (seconds) and pushes only from main.
+      # Also attaches an SBOM and build provenance to the published image.
+      - name: Publish image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          sbom: true
+          provenance: mode=max

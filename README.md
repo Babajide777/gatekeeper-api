@@ -11,7 +11,7 @@ A production-grade authentication API: accounts, email verification, sessions wi
 - **Built to run.** Zod-validated config, structured JSON logs with request IDs, liveness and readiness probes, graceful shutdown, Redis-backed rate limits, strict security headers and CORS.
 - **Admin API.** Role-based access, cursor-paginated user listing, and Redis cache-aside with O(1) invalidation.
 - **Documented and tested.** OpenAPI 3.1 and Swagger UI generated from the same Zod schemas that validate requests; 243 tests against real PostgreSQL and Redis, including the real processes, at ~98% line coverage with an enforced gate in CI.
-- **Containerised.** Multi-stage, non-root image; Compose runs dependencies only or the full stack, plus optional queue and Redis inspection tools.
+- **Containerised and hardened.** Multi-stage, non-root image, scanned with Trivy and published to GHCR by CI with an SBOM; containers run read-only with no capabilities and bounded resources. Compose runs dependencies only or the full stack, plus optional queue and Redis inspection tools.
 
 ## Stack
 
@@ -75,6 +75,7 @@ How it fits together:
 - **Hostnames.** Containers read `.env` but override the hosts with service names (`db`, `redis`, `mailpit`), because inside a container `localhost` is the container itself.
 - **Healthchecks** call `/health` with Node's built-in `fetch`, since the slim image has no curl.
 - **Production mode.** Containers run with `NODE_ENV=production` (JSON logs, Secure cookies), with Swagger switched back on for local use.
+- **Hardened like production.** `api` and `worker` run with a **read-only root filesystem** (the app writes nothing to disk; `/tmp` is a small in-memory mount), **all Linux capabilities dropped**, `no-new-privileges`, CPU, memory and process limits, rotated logs, and a 15 s stop grace period. That's longer than the app's 10 s shutdown timeout, so Docker never kills it mid-drain.
 
 Without `--profile app`, Compose starts only the dependencies, for running the app on the host with hot reload.
 
@@ -259,7 +260,17 @@ Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](.g
 3. Every test group with the coverage gate; the HTML/LCOV report is uploaded as an artifact
 4. `npm audit` of production dependencies, failing on high severity
 
-The workflow has read-only permissions and cancels superseded runs. Dependabot opens weekly PRs for npm packages, GitHub Actions and the Docker base image, so updates arrive already tested.
+Once those pass, a second job handles the image:
+
+5. Build the runtime image with Buildx, caching layers in GitHub Actions so code-only changes skip the dependency install
+6. Scan it with Trivy: the full report goes to the repository's **Security → Code scanning** tab, and the job fails on any HIGH or CRITICAL vulnerability that has a fix available
+7. On `main` only, publish it to GitHub Container Registry as `ghcr.io/babajide777/gatekeeper-api` (tagged `latest` and with the short commit SHA), with an SBOM and build provenance attached
+
+```bash
+docker pull ghcr.io/babajide777/gatekeeper-api:latest
+```
+
+Permissions are least-privilege per job (read-only by default; the image job may also write packages and security events). Superseded runs are cancelled, and third-party actions are pinned to full commit SHAs, so a moved or compromised tag can't change what runs. Dependabot opens weekly PRs for npm packages, GitHub Actions and the Docker base image, so updates arrive already tested.
 
 ## Design decisions
 
@@ -278,7 +289,7 @@ The choices that shaped the codebase, and what each one trades off:
 | Config as a pure `loadConfig()`, dependencies injected into `createApp()` | Every module is testable without the environment or real services                                           | Slightly more wiring in the entry points                                      |
 | `{ data }` / `{ error }` envelope with stable error codes                 | One client-side code path; clients branch on `error.code`, not messages                                     | A little more nesting than bare resources                                     |
 
-Possible next steps: a transactional outbox for guaranteed email delivery, OpenTelemetry tracing and metrics, TOTP two-factor auth, account deletion and data export, and building and scanning the image in CI.
+Possible next steps: a transactional outbox for guaranteed email delivery, OpenTelemetry tracing and metrics, TOTP two-factor auth, account deletion and data export, and deploying the published image.
 
 ## Project structure
 

@@ -38,6 +38,38 @@ x-app: &app
     NODE_ENV: production
     API_DOCS_ENABLED: 'true'
 
+# Production-style hardening for the long-running app containers (api, worker).
+# Each line removes something the app never needs, so a compromise of the
+# process has as little as possible to work with.
+x-hardened: &hardened
+  # The image's filesystem can't be modified at runtime. The app writes nothing
+  # to disk (logs go to stdout), so only /tmp gets a small in-memory mount.
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  # Drop every Linux capability: the app binds to unprivileged ports and needs
+  # none. no-new-privileges stops setuid binaries from regaining any.
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  # Bounded resources, so one runaway container can't starve the host.
+  # Node sizes its heap to the memory limit automatically.
+  deploy:
+    resources:
+      limits:
+        cpus: '1.0'
+        memory: 512M
+        pids: 200
+  # Longer than SHUTDOWN_TIMEOUT_MS (10 s), so the app finishes its own
+  # graceful shutdown before Docker escalates to SIGKILL.
+  stop_grace_period: 15s
+  # Rotate container logs instead of letting them fill the disk.
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
 services:
   db:
     # Pin the major version; never `latest` for a database.
@@ -104,12 +136,17 @@ services:
       target: build
     command: ['npx', 'prisma', 'migrate', 'deploy']
     restart: 'no'
+    # Short-lived, so it skips read_only (npx writes a cache), but it still
+    # runs without capabilities or privilege escalation.
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       db:
         condition: service_healthy
 
   api:
-    <<: *app
+    <<: [*app, *hardened]
     restart: unless-stopped
     ports:
       - '127.0.0.1:${API_PORT:-4000}:4000'
@@ -141,7 +178,7 @@ services:
   # Same image as the API with a different command. Nothing outside calls it,
   # so no ports are published; its health endpoint is for Docker only.
   worker:
-    <<: *app
+    <<: [*app, *hardened]
     command: ['node', 'dist/worker.js']
     restart: unless-stopped
     depends_on: *app-depends-on
