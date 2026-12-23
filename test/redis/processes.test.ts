@@ -124,13 +124,20 @@ describe('API and worker processes', () => {
     });
   });
 
-  it('shut down cleanly on SIGTERM with exit code 0', async () => {
-    const [apiCode, workerCode] = await Promise.all([stop(api), stop(worker)]);
-    expect(apiCode).toBe(0);
-    expect(workerCode).toBe(0);
-    expect(api.output()).toContain('Shutdown complete');
-    expect(worker.output()).toContain('Shutdown complete');
-  }, 15_000);
+  // Windows has no POSIX signals: child.kill('SIGTERM') terminates the process
+  // outright, so graceful shutdown can only be observed on Linux and macOS
+  // (which is what Docker and CI run).
+  it.skipIf(process.platform === 'win32')(
+    'shut down cleanly on SIGTERM with exit code 0',
+    async () => {
+      const [apiCode, workerCode] = await Promise.all([stop(api), stop(worker)]);
+      expect(apiCode).toBe(0);
+      expect(workerCode).toBe(0);
+      expect(api.output()).toContain('Shutdown complete');
+      expect(worker.output()).toContain('Shutdown complete');
+    },
+    15_000,
+  );
 });
 
 describe('invalid configuration', () => {
