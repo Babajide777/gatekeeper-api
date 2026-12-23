@@ -114,4 +114,18 @@ describe('email pipeline (real Redis, BullMQ and SMTP)', () => {
     await waitFor(() => smtp.messages.length === 1);
     expect(smtp.messages[0]!.raw).toContain('203.0.113.7');
   });
+
+  it('delivers a password reset email and the password-changed notice', async () => {
+    const user = await createUser();
+    await emailJobs!.sendPasswordResetEmail({ userId: user.id });
+    await emailJobs!.sendPasswordChangedNotification({
+      userId: user.id,
+      at: new Date().toISOString(),
+      ip: '198.51.100.4',
+    });
+
+    await waitFor(() => smtp.messages.length === 2);
+    const subjects = smtp.messages.map((m) => /Subject: (.*)/.exec(m.raw)?.[1]).sort();
+    expect(subjects).toEqual(['Reset your password', 'Your password was changed']);
+  });
 });

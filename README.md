@@ -213,6 +213,30 @@ Health probes and Swagger are never limited.
 - **Logging.** Logs are newline-delimited JSON on stdout (pretty-printed in development). Every line carries a request ID, which is also returned in the `x-request-id` header and in every error body. Credentials, cookies and tokens are redacted.
 - **Errors.** Every error response uses the `{ error }` envelope above. Unexpected errors return a generic `500`; the details go to the logs only.
 
+## Testing
+
+243 tests in three groups, picked by what each needs to run:
+
+| Group   | Needs              | What it covers                                                                                                                                                                                        |
+| ------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unit`  | nothing            | Pure logic (config, tokens, templates, pagination, cursors) and the HTTP app in-process: errors, health, request IDs, docs, security headers, CORS, graceful shutdown                                 |
+| `db`    | PostgreSQL         | Every endpoint against a real database: auth, rotation and reuse detection, verification, password reset, RBAC, pagination, caching, rate limits, email job processing                                |
+| `redis` | PostgreSQL + Redis | The real Redis cache and rate-limit store, the email pipeline through BullMQ to SMTP, and the **real API and worker processes** booted as Docker runs them, driven over HTTP and stopped with SIGTERM |
+
+```bash
+npm test                 # unit + db
+npm run test:redis       # redis group
+npm run test:all         # everything
+npm run test:coverage    # everything, with coverage thresholds enforced
+```
+
+Principles the suite follows:
+
+- **Real dependencies where behaviour depends on them.** Postgres and Redis are never mocked in the `db` and `redis` groups; constraints, transactions and races run against the real thing. Fakes (an in-memory queue, cache and mailer) are used only where the test is about the API's own logic.
+- **Contract tests.** Responses are parsed with the same Zod schemas that generate the OpenAPI document, and a spec-level test checks that every documented response uses the `{ data }` / `{ error }` envelope, so docs and behaviour can't drift.
+- **Failure paths are first-class.** Redis or the queue going down, SMTP failures and retries, expired and reused tokens, concurrent signups and refreshes (including a deterministically forced race), shutdown timeouts.
+- **Coverage gate.** About 98% of lines and 90% of branches; `test:coverage` fails below 95% lines and statements, 95% functions and 88% branches. Entry points are excluded from the in-process numbers because the process tests exercise them in child processes.
+
 ## Project structure
 
 ```
@@ -251,5 +275,5 @@ test/
 - [x] 7. Users — RBAC, paginated admin listing, Redis caching
 - [x] 8. Hardening — helmet, CORS, rate limiting
 - [x] 9. Swagger — OpenAPI generated from Zod schemas (brought forward)
-- [ ] 10. Full test suite
+- [x] 10. Full test suite
 - [ ] 11. CI and documentation

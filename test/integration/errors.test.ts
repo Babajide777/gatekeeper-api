@@ -56,6 +56,27 @@ describe('error handling through the full app', () => {
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 
+  it('rejects an unsupported body encoding with 415', async () => {
+    const { app } = buildTestApp();
+    const res = await request(app)
+      .post('/anything')
+      .set('content-type', 'application/json')
+      .set('content-encoding', 'compress')
+      .send('{}')
+      .expect(415);
+    expect(res.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
+  it('rejects an unsupported charset with 415', async () => {
+    const { app } = buildTestApp();
+    const res = await request(app)
+      .post('/anything')
+      .set('content-type', 'application/json; charset=latin1')
+      .send('{}')
+      .expect(415);
+    expect(res.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
   it('does not expose the x-powered-by header', async () => {
     const { app } = buildTestApp();
     const res = await request(app).get('/health');
@@ -108,6 +129,23 @@ describe('errorHandler', () => {
       .get('/async-boom')
       .expect(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('hands an error after the response started to Express, which aborts it', async () => {
+    const app = express();
+    app.use(requestLogger(testLogger));
+    app.get('/partial', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.write('partial');
+      throw new Error('failed mid-stream');
+    });
+    app.get('/after', (_req, res) => res.json({ ok: true }));
+    app.use(errorHandler);
+
+    // The broken response is cut off rather than having an error body appended...
+    await expect(request(app).get('/partial')).rejects.toThrow();
+    // ...and the app keeps serving other requests.
+    await request(app).get('/after').expect(200);
   });
 
   it('handles non-Error throwables', async () => {

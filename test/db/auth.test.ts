@@ -6,7 +6,10 @@ import {
 } from '../../src/modules/auth/auth.openapi.js';
 import { REFRESH_COOKIE } from '../../src/modules/auth/auth.router.js';
 import { hashRefreshToken } from '../../src/modules/auth/tokens.js';
-import { buildTestApp, testPrisma } from '../helpers/app.js';
+import { createAuthService } from '../../src/modules/auth/auth.service.js';
+import { createTokenService } from '../../src/modules/auth/tokens.js';
+import { buildTestApp, testConfig, testLogger, testPrisma } from '../helpers/app.js';
+import { createFakeEmailJobs } from '../helpers/fakes.js';
 import { getSetCookie } from '../helpers/cookies.js';
 import { resetDatabase } from '../helpers/db.js';
 
@@ -244,6 +247,42 @@ describe('POST /api/v1/auth/refresh', () => {
     const { refreshToken } = await login();
     const results = await Promise.all([refresh(refreshToken!), refresh(refreshToken!)]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+  });
+
+  it('resolves a refresh that loses the race to rotate as reuse', async () => {
+    // Deterministically reproduce two refreshes in the same instant: the token
+    // is rotated by "someone else" after this request has read it as live but
+    // before it claims it.
+    const { refreshToken } = await login();
+    const racing = prisma.$extends({
+      query: {
+        session: {
+          async findUnique({ args, query }) {
+            const row = await query(args);
+            await prisma.session.updateMany({
+              where: { tokenHash: args.where.tokenHash ?? '' },
+              data: { revokedAt: new Date(), revokedReason: 'ROTATED' },
+            });
+            return row;
+          },
+        },
+      },
+    }) as unknown as typeof prisma;
+    const auth = createAuthService({
+      prisma: racing,
+      config: testConfig,
+      tokens: createTokenService(testConfig),
+      logger: testLogger,
+      emailJobs: createFakeEmailJobs().emailJobs,
+      users: { invalidate: () => Promise.resolve() },
+    });
+
+    await expect(auth.refresh(refreshToken!, {})).rejects.toMatchObject({
+      code: 'REFRESH_TOKEN_REUSED',
+    });
+    await expect(prisma.session.count({ where: { revokedAt: null } })).resolves.toBe(0);
+    const reasons = await prisma.session.findMany({ select: { revokedReason: true } });
+    expect(reasons.map((r) => r.revokedReason)).toEqual(['ROTATED']);
   });
 
   it('leaves other logins untouched when one family is revoked', async () => {

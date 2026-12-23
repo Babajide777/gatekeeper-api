@@ -106,4 +106,16 @@ describe('createShutdown', () => {
     expect(b).toBe('clean');
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects when a cleanup task fails, so the process exits non-zero', async () => {
+    const { server: s } = await startSlowServer(0);
+    const shutdown = createShutdown({
+      server: s,
+      lifecycle: createLifecycle(),
+      logger: testLogger,
+      timeoutMs: 1_000,
+      cleanupTasks: [() => Promise.reject(new Error('redis quit failed'))],
+    });
+    await expect(shutdown('SIGTERM')).rejects.toThrow('redis quit failed');
+  });
 });

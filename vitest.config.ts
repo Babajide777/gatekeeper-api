@@ -7,8 +7,25 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/server.ts', 'src/generated/**'],
-      reporter: ['text', 'html', 'lcov'],
+      exclude: [
+        'src/generated/**',
+        // Process entry points and their wiring run in child processes in
+        // test/redis/processes.test.ts, where in-process coverage can't see them.
+        'src/server.ts',
+        'src/worker.ts',
+        'src/config/load.ts',
+        'src/lib/process.ts',
+        // Type declarations only.
+        'src/types/**',
+      ],
+      reporter: ['text-summary', 'text', 'html', 'lcov'],
+      // CI fails if coverage drops below these. Raise them as it grows.
+      thresholds: {
+        statements: 95,
+        branches: 88,
+        functions: 95,
+        lines: 95,
+      },
     },
     projects: [
       {
